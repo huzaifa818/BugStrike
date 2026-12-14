@@ -1,0 +1,1 @@
+{"mcpServers":{"bugstrike":{"args":["/path/to/BugStrike/server.py"],"command":"/path/to/BugStrike/venv/bin/python","env":{"ALLOWED_SCOPE":"example.com","AUTO_INSTALL":"1","OMNIROUTER_API_KEY":"your-omniroute-api-key","OMNIROUTER_BASE_URL":"http://localhost:20128/v1","OMNIROUTER_DEFAULT_MODEL":"auto/best-free"}}}}

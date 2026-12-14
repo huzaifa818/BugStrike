@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BugStrike — Agent Dashboard</title>
+<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="bg-glow glow-a" aria-hidden="true"></div>
+<div class="bg-glow glow-b" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><span class="logo-ring"></span><span class="logo-core">B</span></div>
+    <div>
+      <h1>Bug<span>Strike</span></h1>
+      <p class="sub">Multi-agent security testing &middot; authorized scope only</p>
+    </div>
+  </div>
+  <div id="statusbar" class="statusbar"><span class="pulse-dot"></span> Status load ho raha hai...</div>
+</header>
+
+<main>
+  <section class="stats" id="stats">
+    <div class="stat card"><div class="stat-num" id="stat-models">—</div><div class="stat-label">AI Models</div></div>
+    <div class="stat card"><div class="stat-num" id="stat-tools">—</div><div class="stat-label">Tools Installed</div></div>
+    <div class="stat card"><div class="stat-num" id="stat-agents">—</div><div class="stat-label">Agents</div></div>
+    <div class="stat card"><div class="stat-num" id="stat-skills">—</div><div class="stat-label">Skills</div></div>
+    <div class="stat card"><div class="stat-num" id="stat-scope">—</div><div class="stat-label">Scope Domains</div></div>
+  </section>
+
+  <section class="card hero">
+    <h2><span class="h-icon">◎</span> Goal do, agents khud kaam karenge</h2>
+    <p class="hint">Coordinator plan banayega, specialized agents ko kaam dega, discussion aur false-positive check ke saath.</p>
+    <div class="row">
+      <input id="goal" type="text" placeholder="example.com ki security check karo, kamzoriyan dhundo" autocomplete="off">
+      <button id="run" class="btn-run">▶ Run</button>
+      <button id="stop" class="btn-stop">■ Stop</button>
+    </div>
+    <div class="chips">
+      <button class="chip" data-goal="example.com ka full recon karo, subdomains aur technology dhundo">Full Recon</button>
+      <button class="chip" data-goal="example.com ki website vulnerabilities dhundo, OWASP Top 10 check karo">OWASP Top 10</button>
+      <button class="chip" data-goal="example.com ke server aur ports check karo, services aur TLS dekho">Server Check</button>
+      <button class="chip" data-goal="example.com ka origin IP dhundo aur subdomain takeover check karo">Origin + Takeover</button>
+    </div>
+    <div class="row small">
+      <label>Max steps <input id="steps" type="number" value="12" min="1" max="50"></label>
+      <label>Parallel tools <input id="parallel" type="number" value="3" min="1" max="6"></label>
+      <span id="jobstate" class="jobstate"></span>
+    </div>
+    <div id="scopebox" class="scopebox hidden">
+      <p id="scopetext"></p>
+      <button id="confirmscope" class="btn-run">Haan, ye mera authorized scope hai</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="h-icon">⬡</span> Agents <span class="hint">goal dekh kar coordinator khud chunta hai</span></h2>
+    <div id="agents" class="agents"></div>
+  </section>
+
+  <section class="split">
+    <div class="card discussion-card">
+      <h2><span class="h-icon">◉</span> Agent Discussion <span class="live-badge"><span class="pulse-dot"></span>LIVE</span></h2>
+      <div id="discussion" class="discussion"><p class="hint">Job chalega to agents ki discussion yahan nazar ayegi.</p></div>
+    </div>
+    <div class="card log-card">
+      <h2><span class="h-icon">▤</span> Live Log <span class="hint">terminal mein bhi yehi</span></h2>
+      <pre id="log"></pre>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card"><h2><span class="h-icon">⌖</span> Scope</h2><ul id="scope" class="list"></ul></div>
+    <div class="card"><h2><span class="h-icon">✦</span> Skills</h2><ul id="skills" class="list"></ul>
+      <p class="hint">Nayi skill: skills/ folder mein .md file dalo.</p></div>
+    <div class="card"><h2><span class="h-icon">▦</span> Reports <span class="hint">domain-wise folders</span></h2><div id="reports"></div></div>
+    <div class="card"><h2><span class="h-icon">↺</span> History</h2><ul id="history" class="list"></ul></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="h-icon">⚒</span> Tools <span id="toolcount" class="hint"></span></h2>
+    <input id="toolsearch" type="text" placeholder="Tool dhundo... masalan nmap, nuclei, sqlmap">
+    <div id="tools" class="tools"></div>
+  </section>
+
+  <footer>BugStrike &middot; scope confirm once, phir agents khud kaam karte hain &middot; reports har domain ke apne folder mein</footer>
+</main>
+<script src="/dashboard.js"></script>
+</body>
+</html>

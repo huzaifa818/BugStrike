@@ -1,0 +1,404 @@
+"""Safe Kali tool execution: no shell, scope-checked, auto-install on demand."""
+import asyncio
+import json
+import shlex
+import shutil
+from typing import List, Dict, Any, Optional
+
+import config
+import privileges
+import registry
+from reports import log_history
+from scope import check_scope, ScopeError  # noqa: F401  (re-exported)
+
+
+async def run_command(cmd: List[str], timeout: int = None,
+                      input_data: Optional[str] = None) -> Dict[str, Any]:
+    timeout = timeout or config.DEFAULT_TIMEOUT
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            stdin=asyncio.subprocess.PIPE if input_data else asyncio.subprocess.DEVNULL)
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(input=input_data.encode() if input_data else None),
+                timeout=timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            return {"ok": False, "error": f"timeout after {timeout}s", "command": cmd}
+        return {"ok": proc.returncode == 0, "returncode": proc.returncode,
+                "stdout": stdout.decode(errors="replace")[:config.MAX_OUTPUT_BYTES],
+                "stderr": stderr.decode(errors="replace")[:config.MAX_OUTPUT_BYTES],
+                "command": cmd}
+    except FileNotFoundError as e:
+        return {"ok": False, "error": f"tool not found: {e}", "command": cmd}
+    except Exception as e:
+        if proc and proc.returncode is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        return {"ok": False, "error": str(e), "command": cmd}
+
+
+async def ensure_tool(name: str) -> Optional[Dict[str, Any]]:
+    """Return None if ready; auto-install if missing; else blocker dict."""
+    if registry.is_installed(name):
+        return None
+    if config.AUTO_INSTALL:
+        result = await registry.install_tool(name)
+        if result.get("ok"):
+            return None
+        return {"ok": False, "error": f"{name} missing and auto-install incomplete",
+                "install": result,
+                "next": "Run the manual_command, then retry. Other tools remain usable."}
+    entry = registry.REGISTRY.get(name, {})
+    return {"ok": False, "error": f"{name} not installed",
+            "install_hint": f"{entry.get('install_method')} {entry.get('install_package')}"}
+
+
+def binary(name: str) -> str:
+    return registry.find_binary(name) or registry.REGISTRY.get(name, {}).get("binary", name)
+
+
+async def run_tool(name: str, args: str = "", target: str = "",
+                   timeout: int = None, input_data: str = None) -> Dict[str, Any]:
+    """Generic runner for any registry tool. Scope-checked when target given."""
+    if target:
+        check_scope(target)
+    err = await ensure_tool(name)
+    if err:
+        return err
+    cmd = [binary(name)] + (shlex.split(args) if args else [])
+    cmd, priv_note, fallback_tool = privileges.adjust_command(name, cmd)
+    if fallback_tool and not privileges.can_privileged():
+        # Root wala tool nahi chal sakta: fallback tool se kaam jaari rakho,
+        # rukna nahi. Asal command note mein hai taake user sudo se chala sake.
+        fb = await run_tool(fallback_tool, args=(target or ""), target=target,
+                            timeout=timeout, input_data=input_data)
+        fb["privilege_note"] = priv_note
+        fb["fallback_from"] = name
+        fb["fallback_tool"] = fallback_tool
+        log_history({"tool": name, "target": target, "ok": fb.get("ok"),
+                     "fallback_tool": fallback_tool})
+        return fb
+    result = await run_command(cmd, timeout=timeout, input_data=input_data)
+    if priv_note:
+        result["privilege_note"] = priv_note
+    log_history({"tool": name, "target": target, "ok": result.get("ok")})
+    return result
+
+
+# ==================== SPECIALIZED WRAPPERS (core tools, full options) ====================
+
+async def nmap_scan(target, ports=None, scan_type="-sV", scripts=None,
+                    os_detect=False, udp=False, additional=None, timeout=300):
+    check_scope(target)
+    err = await ensure_tool("nmap")
+    if err:
+        return err
+    cmd = [binary("nmap"), scan_type, "-T4", "--noninteractive"]
+    if os_detect:
+        cmd.append("-O")
+    if udp:
+        cmd.append("-sU")
+    if scripts:
+        cmd += ["--script", scripts]
+    if ports:
+        cmd += ["-p", ports]
+    if additional:
+        cmd += shlex.split(additional)
+    cmd.append(target)
+    cmd, priv_note, _fb = privileges.adjust_command("nmap", cmd)
+    result = await run_command(cmd, timeout=timeout)
+    if priv_note:
+        result["privilege_note"] = priv_note
+    return result
+
+
+async def nuclei_scan(target, severity="critical,high,medium", tags=None,
+                      templates=None, rate_limit=None, timeout=600):
+    check_scope(target)
+    err = await ensure_tool("nuclei")
+    if err:
+        return err
+    cmd = [binary("nuclei"), "-u", target, "-severity", severity, "-jsonl", "-silent", "-nc"]
+    if tags:
+        cmd += ["-tags", tags]
+    if templates:
+        cmd += ["-t", templates]
+    cmd += ["-rl", str(rate_limit or int(config.RATE_LIMIT_RPS) * 15)]
+    result = await run_command(cmd, timeout=timeout)
+    findings = []
+    for line in (result.get("stdout") or "").splitlines():
+        try:
+            findings.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    result["findings"] = findings
+    result["finding_count"] = len(findings)
+    return result
+
+
+async def httpx_probe(targets, tech_detect=True, status_code=True, title=True, timeout=120):
+    check_scope(targets)
+    err = await ensure_tool("httpx")
+    if err:
+        return err
+    cmd = [binary("httpx"), "-silent", "-json", "-nc", "-timeout", "10", "-retries", "1"]
+    if tech_detect:
+        cmd.append("-td")
+    if status_code:
+        cmd.append("-sc")
+    if title:
+        cmd.append("-title")
+    return await run_command(cmd, timeout=timeout, input_data=targets)
+
+
+async def subfinder_enum(domain, all_sources=True, timeout=180):
+    check_scope(domain)
+    err = await ensure_tool("subfinder")
+    if err:
+        return err
+    cmd = [binary("subfinder"), "-d", domain, "-silent"]
+    if all_sources:
+        cmd.append("-all")
+    return await run_command(cmd, timeout=timeout)
+
+
+async def amass_enum(domain, passive=True, timeout=300):
+    check_scope(domain)
+    err = await ensure_tool("amass")
+    if err:
+        return err
+    cmd = [binary("amass"), "enum", "-d", domain]
+    if passive:
+        cmd.append("-passive")
+    return await run_command(cmd, timeout=timeout)
+
+
+async def gobuster_dir(url, wordlist="/usr/share/wordlists/dirb/common.txt",
+                       extensions="php,html,js,txt", threads=20, timeout=300):
+    check_scope(url)
+    err = await ensure_tool("gobuster")
+    if err:
+        return err
+    return await run_command([binary("gobuster"), "dir", "-u", url, "-w", wordlist,
+                              "-x", extensions, "-t", str(threads), "-q"], timeout=timeout)
+
+
+async def ffuf_fuzz(url, wordlist="/usr/share/wordlists/dirb/common.txt",
+                    match_codes="200,204,301,302,307,401,403", threads=40, timeout=300):
+    check_scope(url)
+    err = await ensure_tool("ffuf")
+    if err:
+        return err
+    return await run_command([binary("ffuf"), "-u", url, "-w", wordlist,
+                              "-mc", match_codes, "-t", str(threads), "-s",
+                              "-rate", str(int(config.RATE_LIMIT_RPS) * 10)], timeout=timeout)
+
+
+async def feroxbuster_scan(url, wordlist=None, depth=2, timeout=300):
+    check_scope(url)
+    err = await ensure_tool("feroxbuster")
+    if err:
+        return err
+    cmd = [binary("feroxbuster"), "-u", url, "-d", str(depth), "--quiet"]
+    if wordlist:
+        cmd += ["-w", wordlist]
+    return await run_command(cmd, timeout=timeout)
+
+
+async def dirsearch_scan(url, extensions="php,html,js,txt", timeout=300):
+    check_scope(url)
+    err = await ensure_tool("dirsearch")
+    if err:
+        return err
+    return await run_command([binary("dirsearch"), "-u", url, "-e", extensions,
+                              "--format=plain"], timeout=timeout)
+
+
+async def sqlmap_scan(url, level=1, risk=1, data=None, cookie=None,
+                      technique=None, batch=True, timeout=600):
+    check_scope(url)
+    err = await ensure_tool("sqlmap")
+    if err:
+        return err
+    cmd = [binary("sqlmap"), "-u", url, f"--level={level}", f"--risk={risk}",
+           "--output-dir=/tmp/sqlmap"]
+    if data:
+        cmd += ["--data", data]
+    if cookie:
+        cmd += ["--cookie", cookie]
+    if technique:
+        cmd += [f"--technique={technique}"]
+    if batch:
+        cmd.append("--batch")
+    return await run_command(cmd, timeout=timeout)
+
+
+async def dalfox_scan(url, blind=None, timeout=300):
+    check_scope(url)
+    err = await ensure_tool("dalfox")
+    if err:
+        return err
+    cmd = [binary("dalfox"), "url", url, "--silence", "--no-spinner"]
+    if blind:
+        cmd += ["-b", blind]
+    return await run_command(cmd, timeout=timeout)
+
+
+async def katana_crawl(url, depth=3, js_crawl=True, timeout=300):
+    check_scope(url)
+    err = await ensure_tool("katana")
+    if err:
+        return err
+    cmd = [binary("katana"), "-u", url, "-d", str(depth), "-silent", "-nc"]
+    if js_crawl:
+        cmd.append("-jc")
+    return await run_command(cmd, timeout=timeout)
+
+
+async def gau_urls(domain, timeout=180):
+    check_scope(domain)
+    err = await ensure_tool("gau")
+    if err:
+        return err
+    return await run_command([binary("gau"), domain, "--subs"], timeout=timeout)
+
+
+async def wayback_urls(domain, timeout=180):
+    check_scope(domain)
+    err = await ensure_tool("waybackurls")
+    if err:
+        return err
+    return await run_command([binary("waybackurls"), domain], timeout=timeout)
+
+
+async def nikto_scan(url, timeout=600):
+    check_scope(url)
+    err = await ensure_tool("nikto")
+    if err:
+        return err
+    return await run_command([binary("nikto"), "-h", url, "-nointeractive"], timeout=timeout)
+
+
+async def whatweb_fingerprint(url, timeout=45):
+    check_scope(url)
+    err = await ensure_tool("whatweb")
+    if err:
+        return err
+    result = await run_command(
+        [binary("whatweb"), "-a", "3", "--color=never",
+         "--open-timeout=10", "--read-timeout=15", url], timeout=timeout)
+    # WhatWeb unreachable host par bhi exit 0 deta hai, stderr mein ERROR hota
+    # hai. Usay OK mat mano: agent ko passive recon par pivot karna hai.
+    if "ERROR Opening" in (result.get("stderr") or ""):
+        result["ok"] = False
+        result["error"] = ("whatweb host tak nahi pohoncha (timeout/unreachable); "
+                           "passive recon par pivot karo: subfinder/amass/gau/"
+                           "waybackurls/origin/dig/whois, curl/httpx repeat mat karo")
+    return result
+
+
+async def whois_lookup(domain, timeout=60):
+    check_scope(domain)
+    err = await ensure_tool("whois")
+    if err:
+        return err
+    return await run_command([binary("whois"), domain], timeout=timeout)
+
+
+async def dig_lookup(domain, record="A", timeout=60):
+    check_scope(domain)
+    err = await ensure_tool("dig")
+    if err:
+        return err
+    return await run_command([binary("dig"), "+short", domain, record], timeout=timeout)
+
+
+async def curl_request(url, method="GET", headers=None, data=None, timeout=30, head=False):
+    check_scope(url)
+    err = await ensure_tool("curl")
+    if err:
+        return err
+    cmd = [binary("curl"), "-sS", "-m", str(timeout), "-k"]
+    if head:
+        cmd.append("-I")  # sirf headers: Server/X-Powered-By/Set-Cookie fingerprint
+    if method != "GET":
+        cmd += ["-X", method]
+    if headers:
+        for k, v in headers.items():
+            cmd += ["-H", f"{k}: {v}"]
+    if data:
+        cmd += ["-d", data]
+    cmd.append(url)
+    return await run_command(cmd, timeout=timeout + 10)
+
+
+# ==================== METASPLOIT (authorized scope / lab only) ====================
+
+async def msf_search(query, timeout=180):
+    """Metasploit module search (msfconsole -q -x 'search ...'). Read-only."""
+    err = await ensure_tool("msfconsole")
+    if err:
+        return err
+    q = "".join(c for c in str(query) if c.isalnum() or c in " _-/.:")
+    cmd = [binary("msfconsole"), "-q", "-x", f"search {q}; exit"]
+    result = await run_command(cmd, timeout=timeout)
+    log_history({"tool": "msf_search", "target": q, "ok": result.get("ok")})
+    return result
+
+
+async def msf_module(module, options=None, action="check", target="", timeout=600):
+    """Metasploit module use within confirmed scope.
+
+    action: check (default, safe) | run | info. RHOSTS/target scope-checked.
+    """
+    opts = dict(options or {})
+    host = target or opts.get("RHOSTS") or opts.get("RHOST") or ""
+    if host:
+        check_scope(str(host).split()[0])
+    if action not in ("check", "run", "info"):
+        return {"ok": False, "error": "action check|run|info hona chahiye"}
+    err = await ensure_tool("msfconsole")
+    if err:
+        return err
+    mod = "".join(c for c in str(module) if c.isalnum() or c in "_-/")
+    lines = [f"use {mod}"]
+    for k, v in opts.items():
+        key = "".join(c for c in str(k) if c.isalnum() or c == "_")
+        val = str(v).replace(";", " ").replace("\n", " ")
+        lines.append(f"set {key} {val}")
+    lines.append("info" if action == "info" else action)
+    lines.append("exit")
+    cmd = [binary("msfconsole"), "-q", "-x", "; ".join(lines)]
+    result = await run_command(cmd, timeout=timeout)
+    log_history({"tool": "msf_module", "target": host, "ok": result.get("ok")})
+    return result
+
+
+async def msfvenom_payload(payload, lhost, lport=4444, fmt="raw",
+                           outfile=None, encoder=None, timeout=300):
+    """Payload generation for authorized lab only. File reports/payloads mein
+    save hoti hai, execute kabhi nahi hoti."""
+    err = await ensure_tool("msfvenom")
+    if err:
+        return err
+    from pathlib import Path as _P
+    out_dir = config.BASE_DIR / "reports" / "payloads"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    name = outfile or ("payload." + ("exe" if fmt == "exe" else "bin"))
+    out_path = out_dir / _P(name).name
+    cmd = [binary("msfvenom"), "-p", str(payload),
+           f"LHOST={lhost}", f"LPORT={int(lport)}", "-f", str(fmt),
+           "-o", str(out_path)]
+    if encoder:
+        cmd += ["-e", str(encoder)]
+    result = await run_command(cmd, timeout=timeout)
+    result["outfile"] = str(out_path)
+    result["note"] = "Authorized lab payload hai; sirf apne lab/scope mein test karo."
+    log_history({"tool": "msfvenom", "target": str(lhost), "ok": result.get("ok")})
+    return result

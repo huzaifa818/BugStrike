@@ -1,0 +1,8 @@
+{
+  "title": "BugStrike: Multi-Agent AI Security Testing Framework",
+  "description": "Multi-agent AI security testing framework for Kali Linux: coordinator plus specialized agents, blackboard discussion, false-positive verification, per-domain memory/resume, OWASP Top 10 coverage, 385-tool auto-install registry, OmniRoute brain.",
+  "creators": [{"name": "Khan, Muhammad Huzaifa"}],
+  "license": "mit",
+  "upload_type": "software",
+  "keywords": ["penetration-testing", "multi-agent", "bug-bounty", "owasp", "kali-linux", "ai-security"]
+}
