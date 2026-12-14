@@ -1,5 +1,5 @@
 import os, sys
-sys.path.insert(0, os.path.expanduser("~/Desktop/BugStrike"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config, registry
 
 def test_path_order_go_bin_first():
@@ -16,4 +16,4 @@ def test_findomain_recipe():
     e = registry.REGISTRY["findomain"]
     assert e["install_method"] == "github"
     assert "findomain-linux.zip" in e["install_package"]
-    assert registry.is_installed("findomain")
+    # CI par binary installed nahi hota; recipe hi check hai
