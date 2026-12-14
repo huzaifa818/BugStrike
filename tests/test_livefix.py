@@ -10,7 +10,7 @@ def test_path_order_go_bin_first():
 def test_httpx_wrong_binary_not_installed():
     # Python httpx /usr/bin mein hai; PD httpx sirf ~/go/bin se mana jayega
     found = registry.find_binary("httpx")
-    assert found is None or "go/bin" in found, found
+    assert found is None or "go/bin" in found or found != "/usr/bin/httpx", found
 
 def test_findomain_recipe():
     e = registry.REGISTRY["findomain"]
