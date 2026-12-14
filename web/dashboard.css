@@ -1,6 +1,6 @@
 :root{
-  --bg:#070b14; --panel:rgba(16,24,42,.82); --panel2:rgba(22,33,58,.9);
-  --border:rgba(94,234,212,.16); --text:#e6f1ff; --muted:#8fa3c0;
+  --bg:#030507; --panel:rgba(10,14,20,.92); --panel2:rgba(14,20,30,.95);
+  --border:rgba(45,212,191,.28); --text:#e6f1ff; --muted:#8fa3c0;
   --accent:#2dd4bf; --accent2:#818cf8; --accent3:#f472b6;
   --ok:#34d399; --bad:#fb7185; --warn:#fbbf24;
   --radius:16px;
@@ -120,3 +120,15 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:6px}
 
 @media(max-width:900px){.split{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* HexStrike-inspired strong accent pass (own teal/blue identity) */
+.stat{border-top:3px solid var(--accent);background:linear-gradient(180deg,rgba(45,212,191,.10),var(--panel))}
+.stat-num{font-size:36px;text-shadow:0 0 22px rgba(45,212,191,.35)}
+.sev-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.sev{font-size:11px;font-weight:800;letter-spacing:.8px;padding:5px 12px;border-radius:999px;border:1px solid}
+.sev-crit{color:#fda4af;border-color:rgba(251,113,133,.6);background:rgba(251,113,133,.12)}
+.sev-high{color:#fdba74;border-color:rgba(251,146,60,.6);background:rgba(251,146,60,.12)}
+.sev-med{color:#fde68a;border-color:rgba(251,191,36,.55);background:rgba(251,191,36,.10)}
+.sev-low{color:#7dd3fc;border-color:rgba(56,189,248,.55);background:rgba(56,189,248,.10)}
+.sev-info{color:#5eead4;border-color:rgba(45,212,191,.55);background:rgba(45,212,191,.10)}
+.hero{border-color:rgba(45,212,191,.45);box-shadow:0 0 0 1px rgba(45,212,191,.12),0 18px 44px rgba(0,0,0,.6)}

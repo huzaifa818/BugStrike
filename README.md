@@ -1,11 +1,23 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="150" alt="BugStrike logo">
+
 # BugStrike
 
-[![Tests](https://github.com/huzaifa818/BugStrike/actions/workflows/tests.yml/badge.svg)](https://github.com/huzaifa818/BugStrike/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10-3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](#requirements)
-[![Kali Linux](https://img.shields.io/badge/platform-Kali%20Linux-557C94.svg)](#requirements)
+### Multi-Agent AI Security Testing for Kali Linux
 
-Multi-agent AI security testing framework for Kali Linux. A coordinator agent plans the work, assigns specialized agents, they discuss findings on a shared blackboard, verify false positives, and remember each domain so unfinished work resumes where it stopped.
+**Coordinator plans. Specialized agents hunt. Findings get verified. Nothing outside scope runs.**
+
+[![Tests](https://github.com/huzaifa818/BugStrike/actions/workflows/tests.yml/badge.svg)](https://github.com/huzaifa818/BugStrike/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2dd4bf.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-38bdf8.svg)](#requirements)
+[![Kali](https://img.shields.io/badge/platform-Kali%20Linux-0ea5e9.svg)](#requirements)
+[![Agents](https://img.shields.io/badge/agents-7-2dd4bf.svg)](#agents-and-skills)
+[![Tools](https://img.shields.io/badge/tools-386-38bdf8.svg)](#tool-categories)
+
+[Install](#install) &middot; [OmniRoute Setup](#omniroute-setup-the-ai-brain) &middot; [Usage](#usage) &middot; [Agents](#agents-and-skills) &middot; [Tools](#tool-categories) &middot; [Roadmap](#roadmap) &middot; [Safety](#safety)
+
+</div>
 
 > **Authorized security testing only.** BugStrike requires a confirmed scope (domain + subdomains) before any tool runs. Outside-scope targets stay blocked.
 
@@ -22,6 +34,9 @@ Multi-agent AI security testing framework for Kali Linux. A coordinator agent pl
 - [Usage](#usage)
 - [Commands](#commands)
 - [Agents and Skills](#agents-and-skills)
+- [Tool Categories](#tool-categories)
+- [Allowed / Not Allowed](#allowed--not-allowed)
+- [Roadmap](#roadmap)
 - [Reports and Memory](#reports-and-memory)
 - [MCP Server](#mcp-server)
 - [Troubleshooting](#troubleshooting)
@@ -239,6 +254,164 @@ The coordinator routes work by goal and detected technology: WordPress goes to t
 | Server / Infra | `skills/06-server-infra.md` |
 
 Drop a new `.md` skill into `skills/` and it is loaded into the agent prompt automatically. See `skills/SKILL-WRITER-PROMPT.md` for the format and `skills/README.md` for details.
+
+## Tool Categories
+
+386 tools in the registry (383 built-in + author's own tools), auto-installed when missing. Click a category to expand:
+
+<details>
+<summary><b>Web</b> — 54 tools</summary>
+
+`anew`, `aquatone`, `arjun`, `burpsuite`, `cdncheck`, `chaos`, `clairvoyance`, `commix`, `corsy`, `dalfox`, `dirb`, `dirsearch`, `eyewitness`, `feroxbuster`, `ffuf`, `gau`, `gf`, `git-dumper`, `gobuster`, `gospider`, `gowitness`, `graphql-cop`, `hakrawler`, `httpx`, `interactsh-client`, `jaeles`, `jwt-tool`, `katana`, `mitmproxy`, `nikto`, `nosqlmap`, `notify`, `nuclei`, `paramspider`, `qsreplace`, `smuggler`, `sqlmap`, `sslscan`, `sslyze`, `testssl` … and 14 more
+
+</details>
+
+<details>
+<summary><b>Network</b> — 39 tools</summary>
+
+`alterx`, `amass`, `arp-scan`, `asnmap`, `assetfinder`, `autorecon`, `bettercap`, `bloodhound`, `certipy`, `dnsenum`, `dnsx`, `enum4linux`, `enum4linux-ng`, `fierce`, `findomain`, `httprobe`, `impacket`, `kerbrute`, `ldapsearch`, `masscan`, `massdns`, `naabu`, `nbtscan`, `netexec`, `nmap`, `nslookup`, `onesixtyone`, `puredns`, `responder`, `rpcclient`, `rustscan`, `shuffledns`, `smbmap`, `snmpwalk`, `subfinder`, `tcpdump`, `theharvester`, `tlsx`, `tshark`
+
+</details>
+
+<details>
+<summary><b>CTF / Forensics</b> — 34 tools</summary>
+
+`autopsy`, `bulk-extractor`, `chkrootkit`, `cyberchef`, `dcfldd`, `ddrescue`, `exiftool`, `extundelete`, `factordb`, `foremost`, `guymager`, `hashdeep`, `magicrescue`, `metagoofil`, `outguess`, `pdf-parser`, `pdfid`, `peepdf`, `photorec`, `recoverjpeg`, `regripper`, `rifiuti`, `rsactftool`, `safecopy`, `scalpel`, `scrounge-ntfs`, `sleuthkit`, `steghide`, `stegsolve`, `tcpflow`, `testdisk`, `xplico`, `yara`, `zsteg`
+
+</details>
+
+<details>
+<summary><b>Auth / Password</b> — 27 tools</summary>
+
+`brutespray`, `cewl`, `chntpw`, `crackmapexec`, `creddump`, `crowbar`, `crunch`, `evil-winrm`, `hash-identifier`, `hashcat`, `hashid`, `hydra`, `john`, `legba`, `maskprocessor`, `medusa`, `mimikatz`, `ncrack`, `ophcrack`, `pack`, `patator`, `pdfcrack`, `rainbowcrack`, `rsmangler`, `samdump2`, `seclists`, `wordlists`
+
+</details>
+
+<details>
+<summary><b>Information Gathering</b> — 25 tools</summary>
+
+`dmitry`, `dnsmap`, `dnsrecon`, `dnswalk`, `enumiax`, `fping`, `hping3`, `ike-scan`, `intrace`, `lbd`, `miranda`, `ncat`, `netdiscover`, `p0f`, `proxychains`, `smtp-user-enum`, `snmp-check`, `socat`, `ssldump`, `thc-ipv6`, `tor`, `unicornscan`, `urlcrazy`, `xprobe2`, `zenmap`
+
+</details>
+
+<details>
+<summary><b>Wireless</b> — 24 tools</summary>
+
+`aircrack-ng`, `airgeddon`, `asleap`, `bluelog`, `blueranger`, `bully`, `cowpatty`, `crackle`, `eapmd5pass`, `fern-wifi-cracker`, `hostapd-wpe`, `killerbee`, `kismet`, `mdk4`, `mfoc`, `mfterm`, `multimon-ng`, `pixiewps`, `pyrit`, `reaver`, `rfkill`, `spooftooph`, `wifiphisher`, `wifite`
+
+</details>
+
+<details>
+<summary><b>Binary / Reverse</b> — 23 tools</summary>
+
+`angr`, `binwalk`, `checksec`, `cutter`, `gdb`, `ghidra`, `ltrace`, `msfconsole`, `msfvenom`, `objdump`, `one-gadget`, `pwninit`, `pwntools`, `radare2`, `readelf`, `rizin`, `ropgadget`, `ropper`, `strace`, `strings`, `upx`, `volatility3`, `xxd`
+
+</details>
+
+<details>
+<summary><b>Red Team</b> — 22 tools</summary>
+
+`chisel`, `dnscat2`, `donut`, `frp`, `havoc`, `hoaxshell`, `iodine`, `ligolo-ng`, `mythic`, `ngrok`, `penelope`, `powershell-empire`, `pwncat`, `rubeus`, `sharphound`, `shellter`, `sliver`, `sshuttle`, `starkiller`, `unicorn`, `veil`, `villain`
+
+</details>
+
+<details>
+<summary><b>WAPT</b> — 21 tools</summary>
+
+`arachni`, `bypass-url-parser`, `cadaver`, `cmsmap`, `davtest`, `droopescan`, `feroxbuster-wapt`, `ffuf-postdata`, `grabber`, `graphw00f`, `inql`, `joomscan`, `kiterunner`, `nomore403`, `plecost`, `skipfish`, `uniscan`, `wafninja`, `webshells`, `weevely`, `xsser`
+
+</details>
+
+<details>
+<summary><b>Cloud / Container</b> — 20 tools</summary>
+
+`awscli`, `azure-cli`, `checkov`, `clair`, `cloudmapper`, `cloudsploit`, `docker`, `gcloud`, `hadolint`, `helm`, `kube-bench`, `kube-hunter`, `kubectl`, `opa`, `pacu`, `prowler`, `scoutsuite`, `snyk`, `terrascan`, `trivy`
+
+</details>
+
+<details>
+<summary><b>OSINT</b> — 20 tools</summary>
+
+`censys`, `curl`, `dig`, `git`, `gitleaks`, `gitrob`, `hakcheckurl`, `jq`, `maltego`, `recon-ng`, `sherlock`, `shodan`, `social-analyzer`, `spiderfoot`, `subjack`, `sublist3r`, `subzy`, `trufflehog`, `wget`, `whois`
+
+</details>
+
+<details>
+<summary><b>Sniffing</b> — 15 tools</summary>
+
+`driftnet`, `dsniff`, `ettercap`, `ferret-sidejack`, `hamster-sidejack`, `hexinject`, `macchanger`, `mitm6`, `netsniff-ng`, `scapy`, `sniffjoke`, `sslsplit`, `tcpreplay`, `wireshark`, `yersinia`
+
+</details>
+
+<details>
+<summary><b>Post-Exploit</b> — 13 tools</summary>
+
+`cryptcat`, `dbd`, `dns2tcp`, `laudanum`, `miredo`, `nishang`, `powersploit`, `proxytunnel`, `ptunnel`, `pwnat`, `sslh`, `stunnel`, `webacoo`
+
+</details>
+
+<details>
+<summary><b>Database</b> — 11 tools</summary>
+
+`bbqsql`, `dbpwaudit`, `hexorbase`, `jsql`, `mdb-sql`, `oscanner`, `sidguesser`, `sqldict`, `sqlninja`, `sqlsus`, `tnscmd10g`
+
+</details>
+
+<details>
+<summary><b>Vulnerability</b> — 9 tools</summary>
+
+`exploitdb`, `gvm`, `legion`, `lynis`, `openvas`, `routersploit`, `searchsploit`, `unix-privesc-check`, `vulscan`
+
+</details>
+
+<details>
+<summary><b>Exploitation</b> — 9 tools</summary>
+
+`beef-xss`, `cisco-auditing-tool`, `cisco-torch`, `jboss-autopwn`, `linux-exploit-suggester`, `shellnoob`, `termineter`, `websploit`, `winexe`
+
+</details>
+
+<details>
+<summary><b>Reporting</b> — 8 tools</summary>
+
+`cherrytree`, `cutycapt`, `dradis`, `keepnote`, `magictree`, `pandoc`, `pipal`, `recordmydesktop`
+
+</details>
+
+<details>
+<summary><b>Metasploit</b> — 5 tools</summary>
+
+`armitage`, `metasploit-framework`, `msfdb`, `msfpc`, `msfrpcd`
+
+</details>
+
+<details>
+<summary><b>Social</b> — 4 tools</summary>
+
+`evilginx`, `gophish`, `king-phisher`, `setoolkit`
+
+</details>
+
+## Allowed / Not Allowed
+
+| ✅ Allowed | ❌ Not allowed |
+|---|---|
+| Testing systems you own | Testing third-party systems without written authorization |
+| Bug bounty programs inside their published scope | Targets outside the confirmed scope |
+| Lab / CTF / training environments | Destructive actions against production data |
+| Client work with a signed scope | Hiding findings, or using them for extortion |
+
+## Roadmap
+
+- [x] Coordinator + 6 specialized agents with blackboard discussion
+- [x] Per-domain memory and resume
+- [x] OWASP Top 10 mapping and false-positive verification
+- [x] Animated dashboard with agent discussion panel
+- [ ] Zenodo DOI for citable releases
+- [ ] More skills: cloud, mobile, Active Directory
+- [ ] Report export to PDF
+- [ ] Multi-target campaign mode
+
 
 ## Reports and Memory
 
