@@ -14,6 +14,7 @@
 [![Kali](https://img.shields.io/badge/platform-Kali%20Linux-0ea5e9.svg)](#requirements)
 [![Agents](https://img.shields.io/badge/agents-7-2dd4bf.svg)](#agents-and-skills)
 [![Tools](https://img.shields.io/badge/tools-386-38bdf8.svg)](#tool-categories)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25231040.svg)](https://doi.org/10.5281/zenodo.25231040)
 
 [Install](#install) &middot; [OmniRoute Setup](#omniroute-setup-the-ai-brain) &middot; [Usage](#usage) &middot; [Agents](#agents-and-skills) &middot; [Tools](#tool-categories) &middot; [Roadmap](#roadmap) &middot; [Safety](#safety)
 
@@ -407,7 +408,7 @@ Drop a new `.md` skill into `skills/` and it is loaded into the agent prompt aut
 - [x] Per-domain memory and resume
 - [x] OWASP Top 10 mapping and false-positive verification
 - [x] Animated dashboard with agent discussion panel
-- [ ] Zenodo DOI for citable releases
+- [x] Zenodo DOI for citable releases
 - [ ] More skills: cloud, mobile, Active Directory
 - [ ] Report export to PDF
 - [ ] Multi-target campaign mode
@@ -551,7 +552,7 @@ BugStrike/
 
 - Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md). Keep the confirmed-scope guard intact, add tests, and never commit `.env`, API keys, reports, logs or real target data.
 - Security policy: see [SECURITY.md](SECURITY.md).
-- Citation: see [CITATION.cff](CITATION.cff).
+- Citation: see [CITATION.cff](CITATION.cff). Archived on Zenodo, DOI: [10.5281/zenodo.25231040](https://doi.org/10.5281/zenodo.25231040).
 
 ## Safety
 
