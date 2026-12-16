@@ -705,7 +705,13 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
     live.banner(goal, host, max_steps, parallel=parallel)
     decider = decider or ModelDecider(host, model=model)
     execute_fn = execute_fn or execute_action
-    history, steps, seen = [], [], set()
+    history, steps, seen, attempts, legacy_seen = [], [], set(), {}, set()
+
+    def dedup_key(d):
+        # args bhi key mein: nmap alag ports/scripts ke saath naya kaam hai,
+        # sirf action+target par block karne se ports scan miss ho jata tha
+        return (d["action"], d.get("target", ""),
+                json.dumps(d.get("args") or {}, sort_keys=True, default=str))
     coord = coordinator
     if orchestrator and coord is None:
         from orchestrator import Coordinator
@@ -722,9 +728,11 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
             live.step(0, max_steps, "technology pehle: fingerprint (whatweb + httpx + "
                       "curl headers + wafw00f parallel), dirb abi nahi")
             fp = fingerprint_decisions(host)
-            for d in fp:
-                seen.add((d["action"], d.get("target", "")))
             results = await _run_batch(fp, host, execute_fn, live, dry_run, parallel)
+            for d, (result, _text) in zip(fp, results):
+                # sirf kamyab fingerprint dedup mein; fail wala retry ho sakta hai
+                if not isinstance(result, dict) or result.get("ok") is not False:
+                    seen.add(dedup_key(d))
             by_action = {}
             for d, (result, text) in zip(fp, results):
                 by_action[d["action"]] = result
@@ -745,7 +753,7 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
         if coord is not None:
             coord.board.tech = tech
             coord.start(tech=tech)
-            seen |= coord.completed_actions()
+            legacy_seen |= coord.completed_actions()
             mem = coord.memory.data
             if mem.get("last_summary") or mem.get("findings"):
                 history.append(
@@ -793,19 +801,28 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                     tools = [d for d in tools if d not in blind]
             fresh, skipped = [], []
             for d in tools:
-                key = (d["action"], d.get("target", ""))
-                if key in seen and d["action"] not in ("curl", "run_tool"):
+                key = dedup_key(d)
+                # kamyab ho chuka ya pichle run mein complete: repeat nahi.
+                # FAIL hua tool "done" nahi hai: retry allow hai (max 3 tries),
+                # warna ek crash poora ports/RCE scan rok deta tha.
+                if d["action"] not in ("curl", "run_tool") and (
+                        key in seen
+                        or (d["action"], d.get("target", "")) in legacy_seen
+                        or attempts.get(key, 0) >= 3
+                        or any(dedup_key(f) == key for f in fresh)):
                     skipped.append(key)
                 else:
-                    seen.add(key)
+                    attempts[key] = attempts.get(key, 0) + 1
                     fresh.append(d)
             for key in skipped:
-                live.note(f"{key[0]} {key[1]} pehle ho chuka hai, repeat nahi karoon gi.")
+                live.note(f"{key[0]} {key[1]} pehle kamyab ho chuka hai, repeat nahi karoon gi.")
             if fresh:
                 results = await _run_batch(fresh, host, execute_fn, live,
                                            dry_run, parallel)
                 round_lines = []
                 for d, (result, text) in zip(fresh, results):
+                    if not isinstance(result, dict) or result.get("ok") is not False:
+                        seen.add(dedup_key(d))
                     round_lines.append(
                         f"{d['action']} {d.get('target','')} -> {text[:500]}")
                     steps.append({**d, "result": text, "step": n,
@@ -824,7 +841,8 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                                             "result blackboard par hai.")
                     coord.checkpoint(steps)
             elif skipped:
-                history.append(f"step {n}: {skipped} already done/failed, DO NOT repeat them; "
+                history.append(f"step {n}: {[(k[0], k[1]) for k in skipped]} already succeeded, "
+                               "DO NOT repeat them; failed tools may be retried with fixed args; "
                                "choose a different tool (passive recon if host unreachable) or finish")
             if finish is not None:
                 summary = finish.get("summary") or "Goal cover ho gaya."
@@ -846,9 +864,12 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
         try:
             for _round in range(2):
                 reassign = coord.check_and_reassign(steps)
+                # sirf kamyab steps done hain: fail hua nmap (ports) dobara
+                # assign hoga, pehle ye filter usay hamesha ke liye rok deta tha
+                done_ok = {(s["action"], s.get("target", "")) for s in steps
+                           if s.get("ok") is not False}
                 missing = [d for _t, ds in reassign for d in ds
-                           if (d["action"], d.get("target", "")) not in
-                           {(s["action"], s.get("target", "")) for s in steps}]
+                           if (d["action"], d.get("target", "")) not in done_ok]
                 if not missing:
                     break
                 coord.board.say("coordinator",

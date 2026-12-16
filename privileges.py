@@ -79,7 +79,16 @@ def user_groups():
 def needs_root(name, args=""):
     """Tool (ya us ke args) ko root chahiye ya nahi."""
     if name == "nmap":
-        tokens = set(str(args).split()) if isinstance(args, str) else set(args or [])
+        if isinstance(args, str):
+            tokens = set(args.split())
+        else:
+            # nested list/tuple token (model ka scripts: [...]) crash na kare
+            tokens = set()
+            for a in args or []:
+                if isinstance(a, (list, tuple, set)):
+                    tokens.update(str(x) for x in a)
+                else:
+                    tokens.add(str(a))
         return bool(tokens & _PRIVILEGED_NMAP_FLAGS)
     return name in ROOT_TOOLS
 

@@ -93,23 +93,39 @@ async def run_tool(name: str, args: str = "", target: str = "",
 
 # ==================== SPECIALIZED WRAPPERS (core tools, full options) ====================
 
+def _csv_arg(value):
+    """Model kabhi list bhej deta hai (scripts: ["banner","vuln"]).
+
+    Command list mein har token string hona chahiye, warna aage
+    privileges/run_command mein unhashable-list crash hota hai.
+    List/tuple/set ko comma-separated string bana do.
+    """
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple, set)):
+        return ",".join(str(v) for v in value if str(v).strip()) or None
+    return str(value)
+
+
 async def nmap_scan(target, ports=None, scan_type="-sV", scripts=None,
                     os_detect=False, udp=False, additional=None, timeout=300):
     check_scope(target)
     err = await ensure_tool("nmap")
     if err:
         return err
-    cmd = [binary("nmap"), scan_type, "-T4", "--noninteractive"]
+    cmd = [binary("nmap"), _csv_arg(scan_type) or "-sV", "-T4", "--noninteractive"]
     if os_detect:
         cmd.append("-O")
     if udp:
         cmd.append("-sU")
+    scripts = _csv_arg(scripts)
     if scripts:
         cmd += ["--script", scripts]
+    ports = _csv_arg(ports)
     if ports:
         cmd += ["-p", ports]
     if additional:
-        cmd += shlex.split(additional)
+        cmd += shlex.split(_csv_arg(additional).replace(",", " "))
     cmd.append(target)
     cmd, priv_note, _fb = privileges.adjust_command("nmap", cmd)
     result = await run_command(cmd, timeout=timeout)

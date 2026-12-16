@@ -54,6 +54,23 @@ def save_report(name: str, data) -> dict:
         for c in data["owasp_coverage"]:
             md.append(f"- {c['id']} {c['name']}: {c['status']}")
         md.append("")
+    if isinstance(data, dict) and data.get("steps"):
+        # har step OK/FAIL saaf dikhe: fail hua ports scan report mein
+        # chhupna nahi chahiye, warna report jhooti complete lagti hai
+        md.append("## Steps (OK / FAIL)")
+        for s in data["steps"]:
+            state = "FAIL" if s.get("ok") is False else "OK"
+            md.append(f"- [{state}] step {s.get('step')}: {s.get('action')} "
+                      f"{s.get('target', '')} - {str(s.get('result', ''))[:200]}")
+        failed = [s for s in data["steps"] if s.get("ok") is False]
+        if failed:
+            md.append(f"- WARNING: {len(failed)} step(s) fail hue, "
+                      "un ka kaam complete nahi samjho.")
+        md.append("")
+    orch = data.get("orchestrator") if isinstance(data, dict) else None
+    if isinstance(orch, dict) and orch.get("pending_tasks"):
+        md.append("## Pending tasks (adhoora kaam)")
+        md += [f"- {t}" for t in orch["pending_tasks"]] + [""]
     if isinstance(data, dict) and data.get("discussion"):
         md.append("## Agent discussion (coordinator + specialized agents)")
         for m in data["discussion"]:

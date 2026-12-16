@@ -329,8 +329,10 @@ class Coordinator:
                 if isinstance(x, (list, tuple)) and len(x) == 2}
 
     def checkpoint(self, steps, status="in-progress", summary=""):
+        # fail hua kaam completed nahi: memory mein done likhne se resume
+        # par wo hamesha skip ho jata tha (ports scan miss wali wajah)
         done = {(s["action"], s.get("target", "")) for s in steps
-                if s["action"] != "finish"}
+                if s["action"] != "finish" and s.get("ok") is not False}
         done |= self.completed_actions()
         pending = [t for t in self.tasks if t["status"] != "done"]
         self.memory.save(
@@ -344,7 +346,8 @@ class Coordinator:
 
     def check_and_reassign(self, steps):
         """Coordinator check: kaun sa task adhoora hai, dobara assign karo."""
-        done_actions = {(s["action"], s.get("target", "")) for s in steps}
+        done_actions = {(s["action"], s.get("target", "")) for s in steps
+                        if s.get("ok") is not False}
         done_actions |= self.completed_actions()
         reassign = []
         for t in self.tasks:
