@@ -37,7 +37,11 @@ _job = {"running": False, "goal": "", "host": "", "started": None,
 def job_status():
     return {"running": _job["running"], "goal": _job["goal"],
             "host": _job["host"], "started": _job["started"],
-            "result_ok": (_job["result"] or {}).get("ok") if _job["result"] else None}
+            "started_ts": _job.get("started_ts"),
+            "cancel_requested": _job["cancel"].is_set(),
+            "result_ok": (_job["result"] or {}).get("ok") if _job["result"] else None,
+            "result_status": (_job["result"] or {}).get("status") if _job["result"] else None,
+            "result_error": (_job["result"] or {}).get("error", "") if _job["result"] else ""}
 
 
 def _run_job(goal, host, max_steps, parallel):
@@ -50,7 +54,7 @@ def _run_job(goal, host, max_steps, parallel):
             goal, host, max_steps=max_steps, parallel=parallel,
             live=live, orchestrator=True, cancel_event=_job["cancel"],
             ensure_scope_fn=lambda h: h if in_scope(h) else None))
-        _job["result"] = {"ok": bool(result.get("ok")),
+        _job["result"] = {"ok": bool(result.get("ok")), "status": result.get("status", ""),
                           "error": result.get("error", "")}
     except Exception as e:  # agent crash bhi dashboard par nazar aaye
         livelog.log_line(f"Agent ruk gaya: {e}")
@@ -72,7 +76,7 @@ def start_job(goal, max_steps=12, parallel=3):
         if _job["running"]:
             return {"ok": False, "error": "Ek job pehle se chal raha hai. Pehle Stop karo."}
         _job.update(running=True, goal=goal, host=host,
-                    started=time.strftime("%H:%M:%S"), result=None)
+                    started=time.strftime("%H:%M:%S"), started_ts=time.time(), result=None)
         _job["cancel"] = threading.Event()
         t = threading.Thread(target=_run_job, args=(goal, host, max_steps, parallel),
                              daemon=True, name="bugstrike-agent")
@@ -190,6 +194,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._file("dashboard.css", "text/css")
         if u.path == "/dashboard.js":
             return self._file("dashboard.js", "application/javascript")
+        if u.path == "/api/job":
+            return self._json({"ok": True, "job": job_status(),
+                               "log_seq": livelog.last_seq()})
+        if u.path == "/api/report":
+            rel = q.get("path", [""])[0]
+            base = config.REPORT_DIR.resolve()
+            target = (base / rel).resolve()
+            if base not in target.parents or not target.is_file() \
+                    or target.suffix.lower() not in (".html", ".md"):
+                return self._json({"ok": False, "error": "report not found"}, 404)
+            body = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             "text/html; charset=utf-8" if target.suffix == ".html"
+                             else "text/plain; charset=utf-8")
+            # Report HTML dashboard origin mein script na chala sake
+            self.send_header("Content-Security-Policy", "sandbox")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body); return
         if u.path == "/api/health":
             return self._json({"ok": True, "service": "bugstrike"})
         if u.path == "/api/status":
@@ -212,8 +236,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/reports":
             files = sorted((p for p in config.REPORT_DIR.rglob("*") if p.is_file()),
                            key=lambda p: p.stat().st_mtime, reverse=True)[:30]
+            from urllib.parse import quote
             return self._json({"ok": True, "reports": [
-                {"name": str(p.relative_to(config.REPORT_DIR)), "size": p.stat().st_size} for p in files]})
+                {"name": str(p.relative_to(config.REPORT_DIR)),
+                 "size": p.stat().st_size, "mtime": p.stat().st_mtime,
+                 "url": "/api/report?path=" + quote(str(p.relative_to(config.REPORT_DIR)))}
+                for p in files]})
         if u.path == "/api/logs":
             since = int(q.get("since", ["0"])[0] or 0)
             return self._json({"ok": True, "lines": livelog.read_since(since),
@@ -257,8 +285,12 @@ class Handler(BaseHTTPRequestHandler):
             goal = str(data.get("goal", "")).strip()
             if not goal:
                 return self._json({"ok": False, "error": "Goal likho"}, 400)
-            res = start_job(goal, int(data.get("max_steps", 12)),
-                            int(data.get("parallel", 3)))
+            try:
+                steps = max(1, min(50, int(data.get("max_steps", 12))))
+                parallel = max(1, min(6, int(data.get("parallel", 3))))
+            except (TypeError, ValueError):
+                return self._json({"ok": False, "error": "max_steps/parallel number hona chahiye"}, 400)
+            res = start_job(goal, steps, parallel)
             return self._json(res, 200 if res.get("ok") else 409)
         if u.path == "/api/stop":
             return self._json(stop_job())

@@ -91,21 +91,28 @@ class Blackboard:
             self.live.note(f"[{agent}] {msg['text']}")
         return msg
 
-    def add_finding(self, title, agent, evidence="", severity="potential"):
+    def add_finding(self, title, agent, evidence="", severity="potential",
+                    independent_evidence=""):
         title = str(title)[:200]
         for f in self.findings:
             if f["title"].lower() == title.lower():
-                # doosra agent/tool bhi wahi finding de raha hai:
-                # yehi false-positive verification hai (corroboration)
+                # Doosra agent wahi baat dohra de to ye verification NAHI hai.
+                # Verified sirf independent evidence se hoga.
                 if agent not in f["sources"]:
                     f["sources"].append(agent)
+                if independent_evidence:
+                    f["independent_evidence"] = str(independent_evidence)[:500]
                     f["verified"] = True
+                    f["confidence"] = "high"
                     self.say("coordinator",
-                             f"Finding verify ho gayi (doosra source: {agent}): {title}")
+                             f"Finding independent evidence se verify hui: {title}")
                 return f
         finding = {"title": title, "agent": agent, "sources": [agent],
                    "evidence": str(evidence)[:500], "severity": severity,
-                   "verified": False, "owasp": owasp_map(title + " " + str(evidence))}
+                   "verified": bool(independent_evidence),
+                   "confidence": "high" if independent_evidence else "low",
+                   "independent_evidence": str(independent_evidence)[:500],
+                   "owasp": owasp_map(title + " " + str(evidence))}
         self.findings.append(finding)
         ow = ", ".join(o["id"] for o in finding["owasp"]) or "OWASP map nahi"
         self.say(agent, f"Finding (unverified, verify karna hai) [{ow}]: {title}")
@@ -248,7 +255,7 @@ def plan_tasks(host, goal="", tech=None, memory=None):
            "web agent: OWASP templates (injection, misconfig, exposure)", "web"),
         _d("nikto", url, {}, "web agent: server/web misconfig doosra source", "web"),
         _d("katana", url, {"depth": 3}, "web agent: routes/params crawl", "web"),
-    ], owasp_areas=("A01", "A03", "A05", "A06", "A10"))
+    ], owasp_areas=("A03", "A05", "A06"))
     if "WordPress" in techs or "wordpress" in g:
         task("wordpress", "WordPress deep: plugins/themes/users", [
             _d("wpscan", url, {}, "wordpress agent: vp/vt/users", "wordpress"),
@@ -332,7 +339,7 @@ class Coordinator:
         # fail hua kaam completed nahi: memory mein done likhne se resume
         # par wo hamesha skip ho jata tha (ports scan miss wali wajah)
         done = {(s["action"], s.get("target", "")) for s in steps
-                if s["action"] != "finish" and s.get("ok") is not False}
+                if s["action"] != "finish" and s.get("ok") is True}
         done |= self.completed_actions()
         pending = [t for t in self.tasks if t["status"] != "done"]
         self.memory.save(
@@ -347,18 +354,25 @@ class Coordinator:
     def check_and_reassign(self, steps):
         """Coordinator check: kaun sa task adhoora hai, dobara assign karo."""
         done_actions = {(s["action"], s.get("target", "")) for s in steps
-                        if s.get("ok") is not False}
+                        if s.get("ok") is True}
         done_actions |= self.completed_actions()
         reassign = []
         for t in self.tasks:
-            needed = [(d["action"], d.get("target", "")) for d in t["decisions"]]
-            if all(n in done_actions for n in needed):
+            def _done(d):
+                # Same action/target lekin alag args = alag kaam
+                for st in steps:
+                    if st.get("ok") is not True:
+                        continue
+                    if st["action"] == d["action"] and st.get("target", "") == d.get("target", ""):
+                        if not d.get("args") or st.get("args") == d.get("args"):
+                            return True
+                return (d["action"], d.get("target", "")) in self.completed_actions() and not d.get("args")
+            if all(_done(d) for d in t["decisions"]):
                 t["status"] = "done"
                 self.board.checked_owasp.update(t.get("owasp_areas") or [])
             else:
                 t["status"] = "pending"
-                missing = [d for d in t["decisions"]
-                           if (d["action"], d.get("target", "")) not in done_actions]
+                missing = [d for d in t["decisions"] if not _done(d)]
                 if missing:
                     reassign.append((t, missing))
                     self.board.say(

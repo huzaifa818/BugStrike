@@ -4,6 +4,7 @@ import json
 import re
 import shlex
 import shutil
+import time
 from typing import List, Dict, Any, Optional
 
 import config
@@ -13,10 +14,52 @@ from reports import log_history
 from scope import check_scope, ScopeError  # noqa: F401  (re-exported)
 
 
+
+def normalize_result(result, tool="", target=""):
+    """Structured result: process chala != assessment complete."""
+    if not isinstance(result, dict):
+        result = {"ok": False, "error": str(result)}
+    out = (result.get("stdout") or "") + "\n" + (result.get("stderr") or "")
+    low = out.lower()
+    err = str(result.get("error") or "")
+    if "timeout" in err.lower():
+        status, assess = "timed_out", "inconclusive"
+    elif "scope" in err.lower() and ("bahir" in err.lower() or "outside" in err.lower() or "lazmi" in err.lower()):
+        status, assess = "blocked_scope", "inconclusive"
+    elif result.get("ok"):
+        status, assess = "completed", "completed"
+    else:
+        status, assess = "failed", "inconclusive"
+    # Semantic failures: exit 0 lekin target reach nahi hua
+    if tool == "nikto" and any(x in low for x in ("unable to connect", "cannot connect", "no web server found", "0 host(s) tested")):
+        result["ok"] = False; status, assess = "no_response", "inconclusive"
+        result.setdefault("error", "nikto target tak nahi pohoncha (unable to connect)")
+    if tool == "httpx" and result.get("ok") and not (result.get("stdout") or "").strip():
+        result["ok"] = False; status, assess = "no_response", "inconclusive"
+        result["error"] = "httpx: koi live HTTP response nahi mila (empty output)"
+    if tool == "curl" and any(x in low for x in ("tls handshake", "ssl_connect", "certificate verify failed", "couldn't connect", "could not connect", "connection refused", "timed out")):
+        result["ok"] = False; status, assess = "no_response", "inconclusive"
+    if tool == "dig" and result.get("returncode") == 0:
+        # Empty DNS answer failure nahi: query complete, record nahi mila
+        result["ok"] = True; status, assess = "completed", "completed"
+        result["dns_records"] = [l for l in (result.get("stdout") or "").splitlines() if l.strip()]
+        result["dns_status"] = "records" if result["dns_records"] else "no_records"
+    result.setdefault("stdout", ""); result.setdefault("stderr", "")
+    result["execution_status"] = status
+    result["assessment_status"] = assess
+    result["tool"] = tool or result.get("tool", "")
+    if target:
+        result["target"] = target
+    result.setdefault("finding_count", len(result.get("findings") or []))
+    result.setdefault("evidence", [])
+    return result
+
 async def run_command(cmd: List[str], timeout: int = None,
                       input_data: Optional[str] = None) -> Dict[str, Any]:
     timeout = timeout or config.DEFAULT_TIMEOUT
     proc = None
+    _t0 = time.time()
+    _tool = cmd[0].rsplit("/",1)[-1] if cmd else ""
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -28,17 +71,18 @@ async def run_command(cmd: List[str], timeout: int = None,
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
-            return {"ok": False, "error": f"timeout after {timeout}s", "command": cmd}
-        return {"ok": proc.returncode == 0, "returncode": proc.returncode,
+            return normalize_result({"ok": False, "error": f"timeout after {timeout}s", "command": cmd, "duration_seconds": round(time.time()-_t0,2)}, _tool)
+        return normalize_result({"ok": proc.returncode == 0, "returncode": proc.returncode,
                 "stdout": stdout.decode(errors="replace")[:config.MAX_OUTPUT_BYTES],
                 "stderr": stderr.decode(errors="replace")[:config.MAX_OUTPUT_BYTES],
-                "command": cmd}
+                "command": cmd, "duration_seconds": round(time.time()-_t0,2),
+                "stdin_targets": input_data.splitlines() if input_data else []}, _tool)
     except asyncio.CancelledError:
         if proc and proc.returncode is None:
             proc.kill(); await proc.wait()
         raise
     except FileNotFoundError as e:
-        return {"ok": False, "error": f"tool not found: {e}", "command": cmd}
+        return normalize_result({"ok": False, "error": f"tool not found: {e}", "command": cmd, "duration_seconds": round(time.time()-_t0,2)}, _tool)
     except Exception as e:
         if proc and proc.returncode is None:
             try:
@@ -137,7 +181,7 @@ async def nmap_scan(target, ports=None, scan_type="-sV", scripts=None,
     if ports:
         cmd += ["-p", ports]
     if additional:
-        cmd += shlex.split(_csv_arg(additional).replace(",", " "))
+        cmd += shlex.split(" ".join(additional) if isinstance(additional,(list,tuple)) else str(additional))
     cmd.append(target)
     cmd, priv_note, _fb = privileges.adjust_command("nmap", cmd)
     result = await run_command(cmd, timeout=timeout)
@@ -182,7 +226,9 @@ async def httpx_probe(targets, tech_detect=True, status_code=True, title=True, t
         cmd.append("-sc")
     if title:
         cmd.append("-title")
-    return await run_command(cmd, timeout=timeout, input_data=targets)
+    result = await run_command(cmd, timeout=timeout, input_data=targets)
+    result["stdin_targets"] = str(targets).splitlines()
+    return normalize_result(result, "httpx", targets)
 
 
 async def subfinder_enum(domain, all_sources=True, timeout=180):
@@ -310,7 +356,8 @@ async def nikto_scan(url, timeout=600):
     err = await ensure_tool("nikto")
     if err:
         return err
-    return await run_command([binary("nikto"), "-h", url, "-nointeractive"], timeout=timeout)
+    result = await run_command([binary("nikto"), "-h", url, "-nointeractive"], timeout=timeout)
+    return normalize_result(result, "nikto", url)
 
 
 async def whatweb_fingerprint(url, timeout=45):
@@ -344,7 +391,13 @@ async def dig_lookup(domain, record="A", timeout=60):
     err = await ensure_tool("dig")
     if err:
         return err
-    return await run_command([binary("dig"), "+short", domain, record], timeout=timeout)
+    from scope import is_ip
+    if str(record).upper() == "PTR" and is_ip(domain):
+        cmd = [binary("dig"), "+short", "-x", domain]
+    else:
+        cmd = [binary("dig"), "+short", domain, str(record).upper()]
+    result = await run_command(cmd, timeout=timeout)
+    return normalize_result(result, "dig", domain)
 
 
 async def curl_request(url, method="GET", headers=None, data=None, timeout=30, head=False):
@@ -358,12 +411,19 @@ async def curl_request(url, method="GET", headers=None, data=None, timeout=30, h
     if method != "GET":
         cmd += ["-X", method]
     if headers:
-        for k, v in headers.items():
-            cmd += ["-H", f"{k}: {v}"]
-    if data:
-        cmd += ["-d", data]
+        items = headers.items() if isinstance(headers, dict) else (
+            (str(h).split(":", 1) + [""])[:2] if ":" in str(h) else (str(h), "")
+            for h in headers)
+        for k, v in items:
+            cmd += ["-H", f"{str(k).strip()}: {str(v).strip()}"]
+    if data is not None:
+        cmd += ["-d", data if isinstance(data, str) else json.dumps(data)]
     cmd.append(url)
-    return await run_command(cmd, timeout=timeout + 10)
+    result = await run_command(cmd, timeout=timeout + 10)
+    # HTTP status line mile to response received hai (403 bhi response hai)
+    if re.search(r"HTTP/\d", result.get("stdout") or ""):
+        result["http_response_received"] = True
+    return normalize_result(result, "curl", url)
 
 
 # ==================== METASPLOIT (authorized scope / lab only) ====================

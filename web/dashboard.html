@@ -35,7 +35,7 @@
     <h2><span class="h-icon">◎</span> Goal do, agents khud kaam karenge</h2>
     <p class="hint">Coordinator plan banayega, specialized agents ko kaam dega, discussion aur false-positive check ke saath.</p>
     <div class="row">
-      <input id="goal" type="text" placeholder="example.com ya IP ki security check karo, kamzoriyan dhundo" autocomplete="off">
+      <input id="goal" type="text" aria-label="Goal" placeholder="example.com ya IP ki security check karo, kamzoriyan dhundo" autocomplete="off">
       <button id="run" class="btn-run">▶ Run</button>
       <button id="stop" class="btn-stop">■ Stop</button>
     </div>
@@ -65,6 +65,11 @@
   <section class="split">
     <div class="card discussion-card">
       <h2><span class="h-icon">◉</span> Agent Discussion <span class="live-badge"><span class="pulse-dot"></span>LIVE</span></h2>
+      <div class="toolbar"><input id="logsearch" type="text" placeholder="Log/discussion dhundo...">
+      <select id="agentfilter"><option value="">Sab agents</option><option>coordinator</option><option>recon</option><option>server</option><option>web</option><option>api</option><option>wordpress</option><option>takeover</option></select>
+      <select id="levelfilter"><option value="">Sab level</option><option value="lg-fail">Fail</option><option value="lg-ok">OK</option><option value="lg-warn">Warning</option><option value="lg-agent">Agent</option></select>
+      <button id="followbtn" class="chip" aria-pressed="true">Follow: ON</button>
+      <button id="copylog" class="chip">Copy log</button><span id="logcount" class="hint"></span></div>
       <div id="discussion" class="discussion"><p class="hint">Job chalega to agents ki discussion yahan nazar ayegi.</p></div>
     </div>
     <div class="card log-card">
@@ -83,7 +88,9 @@
 
   <section class="card">
     <h2><span class="h-icon">⚒</span> Tools <span id="toolcount" class="hint"></span></h2>
-    <input id="toolsearch" type="text" placeholder="Tool dhundo... masalan nmap, nuclei, sqlmap">
+    <div class="toolbar"><input id="toolsearch" type="text" placeholder="Tool dhundo... masalan nmap, nuclei, sqlmap">
+      <select id="toolstate"><option value="">Sab tools</option><option value="installed">Installed</option><option value="missing">Missing</option></select>
+      <span id="toolshown" class="hint"></span></div>
     <div id="tools" class="tools"></div>
   </section>
 

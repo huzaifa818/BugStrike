@@ -40,10 +40,69 @@ def _e(v):
     return html.escape(str(v if v is not None else ""))
 
 
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_SECRET = re.compile(
+    r"(?i)(authorization|api[_-]?key|password|passwd|secret|token|cookie|session)"
+    r"(\s*[:=]\s*)(?:Bearer\s+)?(\S+)")
+
+
+def redact(value):
+    """Secrets report mein kabhi na jayein; ANSI codes bhi saaf."""
+    if isinstance(value, dict):
+        return {k: ("[REDACTED]" if re.search(
+            r"(?i)password|api[_-]?key|secret|token|cookie|authorization", str(k))
+            else redact(v)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(v) for v in value]
+    if isinstance(value, str):
+        return _SECRET.sub(r"\1\2[REDACTED]", _ANSI.sub("", value))
+    return value
+
+
+def assessment_status(data):
+    """Overall status asal steps se: 0 findings != safe jab checks fail hue."""
+    d = data if isinstance(data, dict) else {}
+    if d.get("status") in ("cancelled", "failed"):
+        return d["status"].upper()
+    steps = [x for x in (d.get("steps") or []) if x.get("action") != "finish"]
+    if not steps:
+        return str(d.get("status") or "INCONCLUSIVE").upper()
+    ok = sum(1 for x in steps if x.get("ok") is True)
+    bad = len(steps) - ok
+    orch = d.get("orchestrator") or {}
+    pending = orch.get("pending_tasks") or []
+    if bad == 0 and not pending:
+        return "COMPLETED"
+    if ok == 0 or bad >= ok:
+        return "INCONCLUSIVE"
+    return "PARTIALLY COMPLETED"
+
+
+def executive_summary(data):
+    d = data if isinstance(data, dict) else {}
+    steps = [x for x in (d.get("steps") or []) if x.get("action") != "finish"]
+    findings = d.get("findings") or []
+    verified = sum(1 for f in findings if f.get("verified"))
+    blocked = sum(1 for x in steps if x.get("execution_status") == "blocked_scope")
+    timeouts = sum(1 for x in steps if x.get("execution_status") == "timed_out")
+    ok = sum(1 for x in steps if x.get("ok") is True)
+    return {
+        "target": d.get("target") or d.get("domain") or d.get("host") or "",
+        "status": assessment_status(d),
+        "total_actions": len(steps), "successful": ok,
+        "failed": len(steps) - ok, "blocked": blocked, "timed_out": timeouts,
+        "verified_findings": verified,
+        "unverified_findings": len(findings) - verified,
+        "seconds": d.get("seconds"),
+    }
+
 def render_html(name, data, ts):
     """Default report: ek hi HTML file, browser mein khulti hai.
     Bugs/vulns severity rang ke saath upar, phir steps/discussion/raw."""
-    d = data if isinstance(data, dict) else {"result": data}
+    d = redact(data) if isinstance(data, dict) else {"result": redact(data)}
+    _exec = executive_summary(d)
+    _status = _exec["status"]
     findings = d.get("findings") or []
     counts = {}
     for f in findings:
@@ -65,16 +124,20 @@ def render_html(name, data, ts):
         rows += (f'<tr><td><span class="sev" style="background:'
                  f'{_SEV_COLORS.get(sev, "#64748b")}">{_e(sev.upper())}</span></td>'
                  f"<td>{_e(f.get('title'))}</td>"
-                 f"<td>{'verified' if f.get('verified') else 'unverified/potential'}</td>"
+                 f"<td>{'verified' if f.get('verified') else 'unverified/potential'}"
+                 f" ({_e(f.get('confidence','low'))})<br>{_e(str(f.get('evidence',''))[:200])}</td>"
                  f"<td>{_e(ow)}</td><td>{_e(', '.join(f.get('sources', [])))}</td></tr>")
     steps = ""
-    for st in d.get("steps") or []:
-        ok = st.get("ok") is not False
-        steps += (f'<tr><td class="{"ok" if ok else "fail"}">'
-                  f'{"OK" if ok else "FAIL"}</td><td>{_e(st.get("step"))}</td>'
+    for i, st in enumerate(d.get("steps") or [], 1):
+        state = "OK" if st.get("ok") is True else (
+            "FAIL" if st.get("ok") is False else "UNKNOWN")
+        cls = "ok" if state == "OK" else "fail"
+        steps += (f'<tr><td class="{cls}">{state}</td>'
+                  f"<td>{_e(st.get('step_id', i))}</td>"
                   f"<td>{_e(st.get('action'))}</td><td>{_e(st.get('target',''))}</td>"
-                  f"<td>{_e(str(st.get('result',''))[:300])}</td></tr>")
-    failed = [st for st in d.get("steps") or [] if st.get("ok") is False]
+                  f"<td>{_e(st.get('execution_status',''))}</td>"
+                  f"<td>{_e(str(st.get('display_summary') or st.get('result',''))[:300])}</td></tr>")
+    failed = [st for st in d.get("steps") or [] if st.get("ok") is not True and st.get("action") != "finish"]
     owasp = "".join(f"<li>{_e(c.get('id'))} {_e(c.get('name'))}: "
                     f"<b>{_e(c.get('status'))}</b></li>"
                     for c in d.get("owasp_coverage") or [])
@@ -100,11 +163,17 @@ pre{{background:#020617;padding:12px;overflow:auto;border-radius:8px}}a{{color:#
 Authorized testing only, confirmed scope. Findings manual verify karo,
 unverified/potential proof nahi hai.</p>
 <div class="cards">{cards}</div>
+<h2>Assessment status: {_e(_status)}</h2>
+<p>Actions: {_exec["total_actions"]} &middot; Successful: {_exec["successful"]}
+&middot; Failed/inconclusive: {_exec["failed"]} &middot; Blocked (scope): {_exec["blocked"]}
+&middot; Timed out: {_exec["timed_out"]} &middot; Verified findings: {_exec["verified_findings"]}
+&middot; Unverified: {_exec["unverified_findings"]}</p>
+{f'<p class="warn">INCONCLUSIVE: relevant checks fail hue hain, 0 findings ka matlab ye nahi ke target safe hai.</p>' if _status == "INCONCLUSIVE" else ""}
 {f'<h2>Summary</h2><p>{_e(d.get("summary"))}</p>' if d.get("summary") else ""}
 <h2>Findings / Vulnerabilities</h2>
 {f'<table><tr><th>Severity</th><th>Title</th><th>Status</th><th>OWASP</th><th>Sources</th></tr>{rows}</table>' if rows else "<p>Koi finding nahi mili.</p>"}
 {f'<h2>OWASP Top 10 coverage</h2><ul>{owasp}</ul>' if owasp else ""}
-{f'<h2>Steps (OK / FAIL)</h2><table><tr><th>State</th><th>#</th><th>Action</th><th>Target</th><th>Result</th></tr>{steps}</table>' if steps else ""}
+{f'<h2>Steps (OK / FAIL)</h2><table><tr><th>State</th><th>ID</th><th>Action</th><th>Target</th><th>Execution</th><th>Result</th></tr>{steps}</table>' if steps else ""}
 {f'<p class="warn">WARNING: {len(failed)} step(s) fail hue, un ka kaam complete nahi samjho.</p>' if failed else ""}
 {f'<h2>Pending tasks (adhoora kaam)</h2><ul>{pending}</ul>' if pending else ""}
 {f'<h2>Agent discussion</h2><ul>{disc}</ul>' if disc else ""}
@@ -122,7 +191,14 @@ def save_report(name: str, data) -> dict:
     html_path = folder / f"{safe}-{ts}.html"
     md_path = folder / f"{safe}-{ts}.md"
     html_path.write_text(render_html(name, data, ts))
-    md = [f"# BugStrike report: {name}", "", f"Generated: {ts}", ""]
+    _ex = executive_summary(data if isinstance(data, dict) else {})
+    md = [f"# BugStrike report: {name}", "", f"Generated: {ts}", "",
+          f"## Assessment status: {_ex['status']}",
+          f"- Actions {_ex['total_actions']}, successful {_ex['successful']}, "
+          f"failed/inconclusive {_ex['failed']}, blocked {_ex['blocked']}, "
+          f"timed out {_ex['timed_out']}",
+          f"- Verified findings {_ex['verified_findings']}, "
+          f"unverified {_ex['unverified_findings']}", ""]
     if isinstance(data, dict) and data.get("summary"):
         md += ["## Summary", str(data["summary"]), ""]
     if isinstance(data, dict) and data.get("findings"):
@@ -143,7 +219,7 @@ def save_report(name: str, data) -> dict:
         # chhupna nahi chahiye, warna report jhooti complete lagti hai
         md.append("## Steps (OK / FAIL)")
         for s in data["steps"]:
-            state = "FAIL" if s.get("ok") is False else "OK"
+            state = "OK" if s.get("ok") is True else ("FAIL" if s.get("ok") is False else "UNKNOWN")
             md.append(f"- [{state}] step {s.get('step')}: {s.get('action')} "
                       f"{s.get('target', '')} - {str(s.get('result', ''))[:200]}")
         failed = [s for s in data["steps"] if s.get("ok") is False]
@@ -161,7 +237,7 @@ def save_report(name: str, data) -> dict:
             md.append(f"- [{m.get('agent')}] {m.get('text')}")
         md.append("")
     md += ["## Raw data", "```json",
-           json.dumps(data, indent=2, default=str)[:20000], "```", ""]
+           json.dumps(redact(data), indent=2, default=str)[:20000], "```", ""]
     md_path.write_text("\n".join(md))
     return {"html": str(html_path), "markdown": str(md_path)}
 

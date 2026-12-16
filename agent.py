@@ -542,6 +542,52 @@ def heuristic_plan(goal, host, tech=None):
 
 
 # ---------- execution ----------
+# Har action ke supported args: is ke bahir wala arg silently drop nahi
+# hoga, saaf error milega (model ko pata chale ke kya galat bheja).
+ACTION_ARGS = {
+    "nmap": {"ports", "scripts", "flags", "scan_type", "os_detect", "udp",
+             "additional", "timeout", "service_detection"},
+    "nuclei": {"severity", "tags", "templates", "rate_limit", "timeout", "url"},
+    "httpx": {"tech_detect", "status_code", "title", "timeout", "url"},
+    "subfinder": {"all_sources", "timeout"}, "amass": {"passive", "timeout"},
+    "gobuster": {"wordlist", "extensions", "threads", "timeout", "url"},
+    "dirb": {"wordlist", "extensions", "timeout"},
+    "wafw00f": {"timeout", "url"}, "wpscan": {"timeout", "url"},
+    "arjun": {"timeout", "url"},
+    "ffuf": {"url", "wordlist", "match_codes", "threads", "timeout"},
+    "feroxbuster": {"url", "wordlist", "depth", "timeout"},
+    "dirsearch": {"url", "extensions", "timeout"},
+    "sqlmap": {"url", "level", "risk", "data", "cookie", "technique", "timeout"},
+    "dalfox": {"url", "blind", "timeout"},
+    "katana": {"url", "depth", "js_crawl", "timeout"},
+    "gau": {"timeout"}, "waybackurls": {"timeout"},
+    "nikto": {"timeout", "url"}, "whatweb": {"timeout", "url"},
+    "whois": {"timeout"}, "dig": {"record", "timeout"},
+    "curl": {"url", "path", "headers", "data", "method", "head", "timeout",
+             "query", "params"},
+    "run_tool": {"name", "args", "timeout"},
+    "origin": {"active"}, "recon": set(), "install_tool": {"name"},
+    "msf_search": {"query"}, "msf_module": {"module", "options", "action"},
+    "msfvenom": {"payload", "lhost", "lport", "format"},
+}
+
+
+def _compose_url(base, args):
+    """args.url / args.path / query ko base se jodo, final URL scope-check."""
+    from urllib.parse import urljoin, urlencode
+    url = str(args.get("url") or base)
+    if "://" not in url:
+        url = urljoin(base if base.endswith("/") else base + "/", url.lstrip("/"))
+    if args.get("path"):
+        url = urljoin(url if url.endswith("/") else url + "/",
+                      str(args["path"]).lstrip("/"))
+    q = args.get("query") or args.get("params")
+    if q:
+        qs = urlencode(q) if isinstance(q, dict) else str(q).lstrip("?")
+        url += ("&" if "?" in url else "?") + qs
+    return url
+
+
 async def execute_action(decision, host):
     """Ek action chalao. Scope ke bahir target kabhi nahi chalega."""
     import kali_tools
@@ -550,18 +596,31 @@ async def execute_action(decision, host):
     args = dict(decision.get("args") or {})
     thost = extract_host(target)
     if action not in ("finish", "install_tool") and thost and not in_scope(thost):
-        return {"ok": False, "error": f"Target {thost} scope ke bahir hai, skip kar diya."}
-    url = target if "://" in target else host_url(target)
+        return {"ok": False, "execution_status": "blocked_scope",
+                "assessment_status": "inconclusive",
+                "error": f"Target {thost} scope ke bahir hai, skip kar diya."}
+    allowed = ACTION_ARGS.get(action)
+    if allowed is not None:
+        unknown = set(args) - allowed
+        if unknown:
+            return {"ok": False, "execution_status": "failed",
+                    "assessment_status": "inconclusive",
+                    "error": f"{action} ke unsupported args: {sorted(unknown)}; "
+                             f"supported: {sorted(allowed)}"}
+    url = target if "://" in str(target) else host_url(target)
     domain = thost or host
     try:
         if action in ("subfinder", "amass", "gau", "waybackurls") and (is_ip(domain) or is_cidr(domain)):
-            return {"ok": False, "error": f"{action} domain tool hai; IP target par nmap/httpx/nuclei chalao."}
+            return {"ok": False, "execution_status": "skipped",
+                    "assessment_status": "inconclusive",
+                    "error": f"{action} domain tool hai; IP target par nmap/httpx/nuclei chalao."}
         if action == "recon":
             import workflows
             return await workflows.bug_bounty_recon(domain)
         if action == "origin":
             from flare import flare_origin
-            return await flare_origin(domain, confirm_scope=True, active=True)
+            return await flare_origin(domain, confirm_scope=True,
+                                      active=bool(args.get("active", True)))
         if action == "install_tool":
             return await registry.install_tool(str(args.get("name") or target))
         if action == "msf_search":
@@ -578,49 +637,90 @@ async def execute_action(decision, host):
         if action == "run_tool":
             return await kali_tools.run_tool(str(args.get("name", "")), str(args.get("args", "")),
                                              target=target, timeout=args.get("timeout"))
+        # URL wale tools: final destination scope-validate karo
+        final_url = _compose_url(url, args) if action in (
+            "nuclei", "httpx", "gobuster", "wafw00f", "wpscan", "arjun",
+            "ffuf", "feroxbuster", "dirsearch", "sqlmap", "dalfox",
+            "katana", "nikto", "whatweb", "curl") else url
+        fhost = extract_host(final_url)
+        if fhost and not in_scope(fhost):
+            return {"ok": False, "execution_status": "blocked_scope",
+                    "assessment_status": "inconclusive",
+                    "error": f"Final URL host {fhost} scope ke bahir hai, skip."}
+        timeout = args.get("timeout")
         simple = {
-            "nmap": lambda: kali_tools.nmap_scan(domain, ports=args.get("ports"),
-                                                 scripts=args.get("scripts")),
-            "nuclei": lambda: kali_tools.nuclei_scan(url, severity=args.get("severity", "critical,high,medium"),
-                                                     tags=args.get("tags")),
-            "httpx": lambda: kali_tools.httpx_probe(target),
-            "subfinder": lambda: kali_tools.subfinder_enum(domain),
-            "amass": lambda: kali_tools.amass_enum(domain),
+            "nmap": lambda: kali_tools.nmap_scan(
+                domain, ports=args.get("ports"), scripts=args.get("scripts"),
+                scan_type=args.get("scan_type") or ("-sV" if args.get("service_detection", True) else "-sS"),
+                os_detect=bool(args.get("os_detect")), udp=bool(args.get("udp")),
+                additional=args.get("flags") or args.get("additional"),
+                timeout=int(timeout or 300)),
+            "nuclei": lambda: kali_tools.nuclei_scan(
+                final_url, severity=args.get("severity", "critical,high,medium"),
+                tags=args.get("tags"), templates=args.get("templates"),
+                rate_limit=args.get("rate_limit"), timeout=int(timeout or 600)),
+            "httpx": lambda: kali_tools.httpx_probe(
+                final_url, tech_detect=bool(args.get("tech_detect", True)),
+                status_code=bool(args.get("status_code", True)),
+                title=bool(args.get("title", True)), timeout=int(timeout or 120)),
+            "subfinder": lambda: kali_tools.subfinder_enum(
+                domain, all_sources=bool(args.get("all_sources", True)),
+                timeout=int(timeout or 180)),
+            "amass": lambda: kali_tools.amass_enum(
+                domain, passive=bool(args.get("passive", True)),
+                timeout=int(timeout or 300)),
             "gobuster": lambda: kali_tools.gobuster_dir(
-                url, wordlist=args.get("wordlist", "/usr/share/wordlists/dirb/common.txt"),
-                extensions=args.get("extensions", "php,html,js,txt")),
+                final_url, wordlist=args.get("wordlist", "/usr/share/wordlists/dirb/common.txt"),
+                extensions=args.get("extensions", "php,html,js,txt"),
+                threads=int(args.get("threads", 20)), timeout=int(timeout or 300)),
             "dirb": lambda: kali_tools.run_tool(
                 "dirb", f"{url} {args.get('wordlist', '/usr/share/wordlists/dirb/common.txt')}"
-                + (f" -X .{args['extensions'].replace(',', ',.')}" if args.get("extensions") else ""),
-                target=target),
-            "wafw00f": lambda: kali_tools.run_tool("wafw00f", url, target=target),
+                + (f" -X .{str(args['extensions']).replace(',', ',.')}" if args.get("extensions") else ""),
+                target=target, timeout=timeout),
+            "wafw00f": lambda: kali_tools.run_tool("wafw00f", final_url, target=target, timeout=timeout),
             "wpscan": lambda: kali_tools.run_tool(
-                "wpscan", f"--url {url} --enumerate vp,vt,u --random-user-agent",
-                target=target, timeout=args.get("timeout", 900)),
-            "arjun": lambda: kali_tools.run_tool("arjun", f"-u {url}", target=target),
-            "ffuf": lambda: kali_tools.ffuf_fuzz(args.get("url") or url + "/FUZZ"),
-            "feroxbuster": lambda: kali_tools.feroxbuster_scan(url),
+                "wpscan", f"--url {final_url} --enumerate vp,vt,u --random-user-agent",
+                target=target, timeout=int(timeout or 900)),
+            "arjun": lambda: kali_tools.run_tool("arjun", f"-u {final_url}", target=target, timeout=timeout),
+            "ffuf": lambda: kali_tools.ffuf_fuzz(
+                args.get("url") or final_url.rstrip("/") + "/FUZZ",
+                wordlist=args.get("wordlist", "/usr/share/wordlists/dirb/common.txt"),
+                match_codes=args.get("match_codes", "200,204,301,302,307,401,403"),
+                threads=int(args.get("threads", 40)), timeout=int(timeout or 300)),
+            "feroxbuster": lambda: kali_tools.feroxbuster_scan(
+                final_url, wordlist=args.get("wordlist"),
+                depth=int(args.get("depth", 2)), timeout=int(timeout or 300)),
             "dirsearch": lambda: kali_tools.dirsearch_scan(
-                url, extensions=args.get("extensions", "php,html,js,txt")),
-            "sqlmap": lambda: kali_tools.sqlmap_scan(args.get("url") or target,
-                                                     level=int(args.get("level", 1)),
-                                                     risk=int(args.get("risk", 1))),
-            "dalfox": lambda: kali_tools.dalfox_scan(args.get("url") or target),
-            "katana": lambda: kali_tools.katana_crawl(url, depth=int(args.get("depth", 3))),
-            "gau": lambda: kali_tools.gau_urls(domain),
-            "waybackurls": lambda: kali_tools.wayback_urls(domain),
-            "nikto": lambda: kali_tools.nikto_scan(url),
-            "whatweb": lambda: kali_tools.whatweb_fingerprint(url),
-            "whois": lambda: kali_tools.whois_lookup(domain),
-            "dig": lambda: kali_tools.dig_lookup(domain, record=args.get("record", "A")),
-            "curl": lambda: kali_tools.curl_request(url, method=args.get("method", "GET"),
-                                                    head=bool(args.get("head"))),
+                final_url, extensions=args.get("extensions", "php,html,js,txt"),
+                timeout=int(timeout or 300)),
+            "sqlmap": lambda: kali_tools.sqlmap_scan(
+                final_url, level=int(args.get("level", 1)), risk=int(args.get("risk", 1)),
+                data=args.get("data"), cookie=args.get("cookie"),
+                technique=args.get("technique"), timeout=int(timeout or 600)),
+            "dalfox": lambda: kali_tools.dalfox_scan(
+                final_url, blind=args.get("blind"), timeout=int(timeout or 300)),
+            "katana": lambda: kali_tools.katana_crawl(
+                final_url, depth=int(args.get("depth", 3)),
+                js_crawl=bool(args.get("js_crawl", True)), timeout=int(timeout or 300)),
+            "gau": lambda: kali_tools.gau_urls(domain, timeout=int(timeout or 180)),
+            "waybackurls": lambda: kali_tools.wayback_urls(domain, timeout=int(timeout or 180)),
+            "nikto": lambda: kali_tools.nikto_scan(final_url, timeout=int(timeout or 600)),
+            "whatweb": lambda: kali_tools.whatweb_fingerprint(final_url, timeout=int(timeout or 45)),
+            "whois": lambda: kali_tools.whois_lookup(domain, timeout=int(timeout or 60)),
+            "dig": lambda: kali_tools.dig_lookup(domain, record=args.get("record", "A"),
+                                                 timeout=int(timeout or 60)),
+            "curl": lambda: kali_tools.curl_request(
+                final_url, method=args.get("method", "GET"), headers=args.get("headers"),
+                data=args.get("data"), head=bool(args.get("head")),
+                timeout=int(timeout or 30)),
         }
         if action in simple:
-            return await simple[action]()
+            result = await simple[action]()
+            return kali_tools.normalize_result(result, action, target)
         return {"ok": False, "error": f"Unknown action {action}"}
     except Exception as e:  # scope error / tool error: agent adapt karega
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "execution_status": "failed",
+                "assessment_status": "inconclusive", "error": str(e)}
 
 
 def summarize(result, limit=1200):
@@ -684,6 +784,37 @@ async def _run_batch(decisions, host, execute_fn, live, dry_run, parallel):
     return await asyncio.gather(*(one(d) for d in decisions))
 
 
+
+def _step_record(decision, result, text, step_no, step_id, phase=None):
+    """Step mein display summary ke saath structured tool_result bhi rakho."""
+    rec = {**decision, "result": text, "display_summary": text,
+           "step": step_no, "step_id": step_id,
+           "ok": result.get("ok") if isinstance(result, dict) else None,
+           "execution_status": (result.get("execution_status")
+                                if isinstance(result, dict) else "failed"),
+           "assessment_status": (result.get("assessment_status")
+                                 if isinstance(result, dict) else "inconclusive"),
+           "tool_result": result if isinstance(result, dict) else {"ok": False, "error": str(result)}}
+    if phase:
+        rec["phase"] = phase
+    return rec
+
+
+def _honest_message(action, target, result):
+    if not isinstance(result, dict):
+        return f"{action} {target} fail hua."
+    st = result.get("execution_status")
+    if st == "blocked_scope":
+        return f"{action} {target} scope ke bahir tha, block ho gaya."
+    if st == "timed_out":
+        return f"{action} {target} timeout ho gaya, result inconclusive hai."
+    if result.get("ok") is True:
+        n = result.get("finding_count")
+        return (f"{action} {target} complete hua"
+                + (f", findings={n}." if n is not None else ", result blackboard par hai."))
+    return f"{action} {target} fail/inconclusive raha: {str(result.get('error') or 'koi response nahi')[:160]}"
+
+
 async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                     live=None, decider=None, execute_fn=None, ensure_scope_fn=None,
                     parallel=3, tech_first=True, orchestrator=False,
@@ -706,6 +837,10 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
     decider = decider or ModelDecider(host, model=model)
     execute_fn = execute_fn or execute_action
     history, steps, seen, attempts, legacy_seen = [], [], set(), {}, set()
+    _step_seq = [0]
+    def _next_id():
+        _step_seq[0] += 1
+        return _step_seq[0]
 
     def dedup_key(d):
         # args bhi key mein: nmap alag ports/scripts ke saath naya kaam hai,
@@ -739,9 +874,9 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
             by_action = {}
             for d, (result, text) in zip(fp, results):
                 by_action[d["action"]] = result
-                steps.append({**d, "result": text, "step": 0, "phase": "fingerprint",
-                              "parallel_batch": True,
-                              "ok": result.get("ok") if isinstance(result, dict) else None})
+                rec = _step_record(d, result, text, 0, _next_id(), "fingerprint")
+                rec["parallel_batch"] = True
+                steps.append(rec)
             tech = parse_technology(by_action)
             recs = recommend_tools(tech, goal, host)
             live.technology(tech, recs)
@@ -810,7 +945,7 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                 # kamyab ho chuka ya pichle run mein complete: repeat nahi.
                 # FAIL hua tool "done" nahi hai: retry allow hai (max 3 tries),
                 # warna ek crash poora ports/RCE scan rok deta tha.
-                if d["action"] not in ("curl", "run_tool") and (
+                if (
                         key in seen
                         or (d["action"], d.get("target", "")) in legacy_seen
                         or attempts.get(key, 0) >= 3
@@ -830,9 +965,9 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                         seen.add(dedup_key(d))
                     round_lines.append(
                         f"{d['action']} {d.get('target','')} -> {text[:500]}")
-                    steps.append({**d, "result": text, "step": n,
-                                  "parallel_batch": len(fresh) > 1,
-                                  "ok": result.get("ok") if isinstance(result, dict) else None})
+                    rec = _step_record(d, result, text, n, _next_id())
+                    rec["parallel_batch"] = len(fresh) > 1
+                    steps.append(rec)
                 # saare batch results ek saath history mein: agla
                 # (dependent) decision in sab ko dekh kar hoga
                 history.append(f"step {n} ({'parallel batch' if len(fresh) > 1 else 'single'}): "
@@ -842,8 +977,8 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                     for d, (result, text) in zip(fresh, results):
                         ag = d.get("agent") or select_agent(goal, str(tech or ""))
                         extract_findings(coord.board, ag, d["action"], text)
-                        coord.board.say(ag, f"{d['action']} {d.get('target','')} ho gaya, "
-                                            "result blackboard par hai.")
+                        coord.board.say(ag, _honest_message(
+                            d["action"], d.get("target", ""), result))
                     coord.checkpoint(steps)
             elif skipped:
                 history.append(f"step {n}: {[(k[0], k[1]) for k in skipped]} already succeeded, "
@@ -890,18 +1025,33 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                                                dry_run, parallel)
                     from orchestrator import extract_findings
                     for d, (result, text) in zip(chunk, results):
-                        steps.append({**d, "result": text, "step": "coordinator",
-                                      "phase": "reassign",
-                                      "parallel_batch": len(chunk) > 1,
-                                      "ok": result.get("ok") if isinstance(result, dict) else None})
+                        rec = _step_record(d, result, text, "coordinator",
+                                           _next_id(), "reassign")
+                        rec["parallel_batch"] = len(chunk) > 1
+                        steps.append(rec)
                         extract_findings(coord.board, d.get("agent", "web"),
                                          d["action"], text)
-                        coord.board.say(d.get("agent", "web"),
-                                        f"{d['action']} {d.get('target','')} ho gaya, "
-                                        "result blackboard par hai.")
+                        coord.board.say(d.get("agent", "web"), _honest_message(
+                            d["action"], d.get("target", ""), result))
             orch = coord.finish(steps, summary)
         except Exception as e:
             live.note(f"Coordinator check mein masla: {e}")
+    # Honest overall status: fail/inconclusive steps ke saath ok=True nahi
+    _tool_steps = [x for x in steps if x.get("action") != "finish"]
+    _ok_n = sum(1 for x in _tool_steps if x.get("ok") is True)
+    _bad_n = len(_tool_steps) - _ok_n
+    if cancelled:
+        status = "cancelled"
+    elif not _tool_steps:
+        status = "failed"
+    elif _bad_n == 0:
+        status = "completed"
+    elif _ok_n == 0:
+        status = "inconclusive"
+    elif _bad_n >= _ok_n:
+        status = "inconclusive"
+    else:
+        status = "partial"
     report = None
     try:
         from reports import save_report, log_history
@@ -912,11 +1062,13 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                                                "findings": (orch or {}).get("findings", []),
                                                "owasp_coverage": (orch or {}).get("owasp_coverage", []),
                                                "discussion": (orch or {}).get("discussion", []),
-                                               "parallel": parallel,
+                                               "parallel": parallel, "status": status,
+                                               "assessment_status": status,
                                                "seconds": round(time.time() - started, 1)})
-        log_history({"tool": "agent", "target": host, "ok": True, "steps": len(steps)})
+        log_history({"tool": "agent", "target": host, "ok": status == "completed", "status": status, "steps": len(steps)})
     except Exception as e:
         live.note(f"Report save nahi hui: {e}")
     live.finish(summary, report)
-    return {"ok": True, "summary": summary, "steps": steps, "report": report,
+    return {"ok": status == "completed", "status": status,
+            "summary": summary, "steps": steps, "report": report,
             "technology": tech, "orchestrator": orch}

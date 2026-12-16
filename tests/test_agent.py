@@ -315,5 +315,5 @@ def test_agent_blocks_blind_dirb_without_fingerprint():
         "example.com check karo", "example.com", max_steps=3, tech_first=False,
         live=agent.Live(out=out), decider=FakeDecider(decisions),
         execute_fn=fake_execute, ensure_scope_fn=lambda h: h))
-    assert result["ok"] and ran == []  # blind dirb block ho gaya
+    assert ran == [] and result["status"] in ("failed", "inconclusive")  # blind dirb block, koi check complete nahi
     assert "baghair dirb" in out.getvalue()

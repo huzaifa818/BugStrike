@@ -39,7 +39,8 @@ def test_blackboard_discussion_and_fp_verification():
     f = board.add_finding("SQL injection possible", "web", evidence="sqlmap")
     assert not f["verified"] and f["owasp"][0]["id"] == "A03"
     board.add_finding("SQL injection possible", "coordinator",
-                      evidence="manual curl verify")
+                      evidence="manual curl verify",
+                      independent_evidence="manual curl replay diff")
     assert f["verified"] and len(f["sources"]) == 2
     board.add_finding("Missing DMARC record", "server")
     fp = board.verify_findings()

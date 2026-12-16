@@ -103,15 +103,15 @@ python3 --version && node --version && npm --version && go version
 
 ## Install
 
-BugStrike runs from a project virtual environment. The `bugstrike` command wrapper calls `venv/bin/python`, so create the venv **before** running `install-cli.sh`.
+Easy install (existing `.env` aur credentials preserve rehte hain):
 
 ```bash
 git clone https://github.com/huzaifa818/BugStrike.git
 cd BugStrike
-python3 -m venv venv
-./venv/bin/pip install -r requirements.txt
-cp .env.example .env        # then edit .env, see Configuration
-bash install-cli.sh         # installs ~/.local/bin/bugstrike
+bash install.sh
+bugstrike setup
+bugstrike doctor
+bugstrike up
 ```
 
 For full permission mode (root tools like nmap SYN scan, masscan, responder), install the command system-wide once:
