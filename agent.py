@@ -572,6 +572,14 @@ ACTION_ARGS = {
 }
 
 
+def _as_bool(v, default=False):
+    if v is None:
+        return default
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return bool(v)
+
+
 def _compose_url(base, args):
     """args.url / args.path / query ko base se jodo, final URL scope-check."""
     from urllib.parse import urljoin, urlencode
@@ -620,7 +628,7 @@ async def execute_action(decision, host):
         if action == "origin":
             from flare import flare_origin
             return await flare_origin(domain, confirm_scope=True,
-                                      active=bool(args.get("active", True)))
+                                      active=_as_bool(args.get("active"), True))
         if action == "install_tool":
             return await registry.install_tool(str(args.get("name") or target))
         if action == "msf_search":
@@ -652,7 +660,7 @@ async def execute_action(decision, host):
             "nmap": lambda: kali_tools.nmap_scan(
                 domain, ports=args.get("ports"), scripts=args.get("scripts"),
                 scan_type=args.get("scan_type") or ("-sV" if args.get("service_detection", True) else "-sS"),
-                os_detect=bool(args.get("os_detect")), udp=bool(args.get("udp")),
+                os_detect=_as_bool(args.get("os_detect")), udp=_as_bool(args.get("udp")),
                 additional=args.get("flags") or args.get("additional"),
                 timeout=int(timeout or 300)),
             "nuclei": lambda: kali_tools.nuclei_scan(
@@ -660,14 +668,14 @@ async def execute_action(decision, host):
                 tags=args.get("tags"), templates=args.get("templates"),
                 rate_limit=args.get("rate_limit"), timeout=int(timeout or 600)),
             "httpx": lambda: kali_tools.httpx_probe(
-                final_url, tech_detect=bool(args.get("tech_detect", True)),
-                status_code=bool(args.get("status_code", True)),
-                title=bool(args.get("title", True)), timeout=int(timeout or 120)),
+                final_url, tech_detect=_as_bool(args.get("tech_detect"), True),
+                status_code=_as_bool(args.get("status_code"), True),
+                title=_as_bool(args.get("title"), True), timeout=int(timeout or 120)),
             "subfinder": lambda: kali_tools.subfinder_enum(
-                domain, all_sources=bool(args.get("all_sources", True)),
+                domain, all_sources=_as_bool(args.get("all_sources"), True),
                 timeout=int(timeout or 180)),
             "amass": lambda: kali_tools.amass_enum(
-                domain, passive=bool(args.get("passive", True)),
+                domain, passive=_as_bool(args.get("passive"), True),
                 timeout=int(timeout or 300)),
             "gobuster": lambda: kali_tools.gobuster_dir(
                 final_url, wordlist=args.get("wordlist", "/usr/share/wordlists/dirb/common.txt"),
@@ -683,7 +691,7 @@ async def execute_action(decision, host):
                 target=target, timeout=int(timeout or 900)),
             "arjun": lambda: kali_tools.run_tool("arjun", f"-u {final_url}", target=target, timeout=timeout),
             "ffuf": lambda: kali_tools.ffuf_fuzz(
-                args.get("url") or final_url.rstrip("/") + "/FUZZ",
+                (final_url if "FUZZ" in final_url else final_url.rstrip("/") + "/FUZZ"),
                 wordlist=args.get("wordlist", "/usr/share/wordlists/dirb/common.txt"),
                 match_codes=args.get("match_codes", "200,204,301,302,307,401,403"),
                 threads=int(args.get("threads", 40)), timeout=int(timeout or 300)),
@@ -701,7 +709,7 @@ async def execute_action(decision, host):
                 final_url, blind=args.get("blind"), timeout=int(timeout or 300)),
             "katana": lambda: kali_tools.katana_crawl(
                 final_url, depth=int(args.get("depth", 3)),
-                js_crawl=bool(args.get("js_crawl", True)), timeout=int(timeout or 300)),
+                js_crawl=_as_bool(args.get("js_crawl"), True), timeout=int(timeout or 300)),
             "gau": lambda: kali_tools.gau_urls(domain, timeout=int(timeout or 180)),
             "waybackurls": lambda: kali_tools.wayback_urls(domain, timeout=int(timeout or 180)),
             "nikto": lambda: kali_tools.nikto_scan(final_url, timeout=int(timeout or 600)),
@@ -711,7 +719,7 @@ async def execute_action(decision, host):
                                                  timeout=int(timeout or 60)),
             "curl": lambda: kali_tools.curl_request(
                 final_url, method=args.get("method", "GET"), headers=args.get("headers"),
-                data=args.get("data"), head=bool(args.get("head")),
+                data=args.get("data"), head=_as_bool(args.get("head")),
                 timeout=int(timeout or 30)),
         }
         if action in simple:
@@ -768,7 +776,7 @@ async def _run_batch(decisions, host, execute_fn, live, dry_run, parallel):
             live.action(decision["action"], decision.get("target") or host,
                         decision.get("args"), reason=decision.get("thought", ""))
             if dry_run:
-                result = {"ok": True, "stdout": "(dry-run: asal mein nahi chalaya)"}
+                result = {"ok": False, "execution_status": "skipped", "assessment_status": "inconclusive", "stdout": "(dry-run: asal mein nahi chalaya)"}
             else:
                 try:
                     result = await execute_fn(decision, host)
@@ -869,7 +877,7 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
             results = await _run_batch(fp, host, execute_fn, live, dry_run, parallel)
             for d, (result, _text) in zip(fp, results):
                 # sirf kamyab fingerprint dedup mein; fail wala retry ho sakta hai
-                if not isinstance(result, dict) or result.get("ok") is not False:
+                if isinstance(result, dict) and result.get("ok") is True:
                     seen.add(dedup_key(d))
             by_action = {}
             for d, (result, text) in zip(fp, results):
@@ -961,7 +969,7 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                                            dry_run, parallel)
                 round_lines = []
                 for d, (result, text) in zip(fresh, results):
-                    if not isinstance(result, dict) or result.get("ok") is not False:
+                    if isinstance(result, dict) and result.get("ok") is True:
                         seen.add(dedup_key(d))
                     round_lines.append(
                         f"{d['action']} {d.get('target','')} -> {text[:500]}")
@@ -1011,7 +1019,7 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                 # sirf kamyab steps done hain: fail hua nmap (ports) dobara
                 # assign hoga, pehle ye filter usay hamesha ke liye rok deta tha
                 done_ok = {(s["action"], s.get("target", "")) for s in steps
-                           if s.get("ok") is not False}
+                           if s.get("ok") is True}
                 missing = [d for _t, ds in reassign for d in ds
                            if (d["action"], d.get("target", "")) not in done_ok]
                 if not missing:

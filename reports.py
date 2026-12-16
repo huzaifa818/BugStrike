@@ -238,7 +238,7 @@ def save_report(name: str, data) -> dict:
         md.append("")
     md += ["## Raw data", "```json",
            json.dumps(redact(data), indent=2, default=str)[:20000], "```", ""]
-    md_path.write_text("\n".join(md))
+    md_path.write_text(redact("\n".join(md)))
     return {"html": str(html_path), "markdown": str(md_path)}
 
 

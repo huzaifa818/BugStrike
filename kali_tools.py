@@ -181,7 +181,19 @@ async def nmap_scan(target, ports=None, scan_type="-sV", scripts=None,
     if ports:
         cmd += ["-p", ports]
     if additional:
-        cmd += shlex.split(" ".join(additional) if isinstance(additional,(list,tuple)) else str(additional))
+        toks = shlex.split(" ".join(map(str, additional))
+                           if isinstance(additional, (list, tuple))
+                           else str(additional))
+        # Scope/file injection rokho: extra target ya file flags nahi
+        bad = [t for t in toks if t.startswith(("-iL", "-oN", "-oX", "-oG",
+               "-oA", "--script-args-file")) or "://" in t
+               or re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}.*", t)
+               or re.fullmatch(r"([a-z0-9-]+\.)+[a-z]{2,}.*", t, re.I)]
+        if bad:
+            return normalize_result(
+                {"ok": False, "error": f"nmap flags mein target/file token mana hai: {bad}"},
+                "nmap", target)
+        cmd += toks
     cmd.append(target)
     cmd, priv_note, _fb = privileges.adjust_command("nmap", cmd)
     result = await run_command(cmd, timeout=timeout)
