@@ -17,6 +17,7 @@ import sys
 import time
 import socket
 import urllib.request
+from urllib.parse import urlparse
 from pathlib import Path
 
 import config
@@ -27,6 +28,8 @@ DASH_LOG = config.LOG_DIR / "dashboard.log"
 OMNI_PID = config.LOG_DIR / "omniroute.pid"
 OMNI_LOG = config.LOG_DIR / "omniroute.log"
 PORT = int(os.getenv("BUGSTRIKE_PORT", "8765"))
+OMNI_PORT = urlparse(config.OMNIROUTER_BASE_URL).port or 20128
+OMNI_LOCAL = urlparse(config.OMNIROUTER_BASE_URL).hostname in ("localhost","127.0.0.1","::1")
 URL = f"http://127.0.0.1:{PORT}"
 
 
@@ -139,7 +142,7 @@ def omniroute_up():
             count = len(json.loads(body).get("data", []))
         except Exception:
             pass
-    if not ok and _port_open(20128):
+    if not ok and OMNI_LOCAL and _port_open(OMNI_PORT):
         return True, count
     return ok, count
 
@@ -330,21 +333,21 @@ def down(all_services=False, out=print):
         pid = _pid(OMNI_PID)
         if _alive(pid):
             pids.add(pid)
-        if pids or _port_open(20128):
+        if pids or _port_open(OMNI_PORT):
             out("OmniRoute bhi band kar rahi hoon...")
             for p in sorted(pids):
                 _kill_tree(p)
             for _ in range(10):
-                if not _port_open(20128):
+                if not _port_open(OMNI_PORT):
                     break
                 time.sleep(0.5)
-            if _port_open(20128):
+            if _port_open(OMNI_PORT):
                 for p in _omni_pids():
                     try: os.kill(p, signal.SIGKILL)
                     except OSError: pass
                 time.sleep(1)
-            out("OmniRoute band ho gaya." if not _port_open(20128)
-                else "OmniRoute abi bhi port 20128 par hai, process check karo.")
+            out("OmniRoute band ho gaya." if not _port_open(OMNI_PORT)
+                else "OmniRoute abi bhi port par hai, process check karo.")
         else:
             out("OmniRoute pehle se band hai.")
         try:

@@ -263,7 +263,7 @@ Drop a new `.md` skill into `skills/` and it is loaded into the agent prompt aut
 
 ## Tool Categories
 
-386 tools in the registry (383 built-in + author's own tools), auto-installed when missing. Click a category to expand:
+386 built-in tools in the registry (plus author's own tools when present on Desktop), auto-installed when missing. Click a category to expand:
 
 <details>
 <summary><b>Web</b> — 54 tools</summary>

@@ -70,7 +70,7 @@ class FlareTests(unittest.TestCase):
 class ReportTests(unittest.TestCase):
     def test_save_report(self):
         out = reports.save_report("test-report", {"a": 1})
-        self.assertTrue(Path(out["json"]).exists())
+        self.assertTrue(Path(out["html"]).exists())
         self.assertTrue(Path(out["markdown"]).exists())
 
 
