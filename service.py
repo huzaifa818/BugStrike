@@ -41,10 +41,52 @@ def _alive(pid):
     if not pid:
         return False
     try:
+        # Zombie mar chuka hai, sirf parent ne reap nahi kiya.
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        if stat.rsplit(")", 1)[-1].split()[0] == "Z":
+            return False
+    except OSError:
+        pass
+    try:
         os.kill(pid, 0)
+        return True
+    except PermissionError:
+        # Process hai, bas doosre user (root) ka hai: dead nahi hai.
         return True
     except OSError:
         return False
+
+
+def _dashboard_pids():
+    """Dashboard (web.py) processes kisi bhi owner ke, /proc se.
+
+    PID file gum/stale ho sakti hai (masalan pehle down ne file delete kar
+    di lekin root process zinda reh gaya). Sirf PID file par bharosa karne
+    se `sudo bugstrike down` root dashboard ko kabhi kill hi nahi karta tha,
+    is liye OmniRoute ki tarah asal process scan karo.
+    """
+    target = str(config.BASE_DIR / "web.py")
+    pids = []
+    for proc in Path("/proc").glob("[0-9]*"):
+        pid = int(proc.name)
+        if pid == os.getpid():
+            continue
+        try:
+            args = [a for a in proc.joinpath("cmdline").read_bytes()
+                    .decode(errors="ignore").split("\0") if a]
+        except OSError:
+            continue
+        if target in args:
+            pids.append(pid)
+            continue
+        # Relative `python web.py` launch: cwd project dir ho to wahi hai.
+        if args and Path(args[-1]).name == "web.py":
+            try:
+                if os.readlink(proc / "cwd") == str(config.BASE_DIR):
+                    pids.append(pid)
+            except OSError:
+                pass
+    return sorted(pids)
 
 
 def _http_ok(url, timeout=3, headers=None):
@@ -164,11 +206,15 @@ def _kill(pid, timeout=8):
         return True
     try:
         os.killpg(os.getpgid(pid), signal.SIGTERM)
+    except PermissionError:
+        return False  # root process hai, sudo chahiye; dead mat samjho
     except OSError:
         try:
             os.kill(pid, signal.SIGTERM)
+        except PermissionError:
+            return False
         except OSError:
-            return True
+            return not _alive(pid)
     for _ in range(timeout * 2):
         if not _alive(pid):
             return True
@@ -176,7 +222,14 @@ def _kill(pid, timeout=8):
     try:
         os.killpg(os.getpgid(pid), signal.SIGKILL)
     except OSError:
-        pass
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    for _ in range(10):
+        if not _alive(pid):
+            return True
+        time.sleep(0.5)
     return not _alive(pid)
 
 
@@ -232,20 +285,46 @@ def down(all_services=False, out=print):
     pid = _pid(DASH_PID)
     if _alive(pid) or dashboard_up():
         out("Dashboard + agent jobs band kar rahi hoon...")
-        if pid:
-            _kill(pid)
+        # PID file ke saath /proc scan bhi: file gum ho to bhi root
+        # dashboard process mil jaye aur sudo down usay kill kar sake.
+        pids = set(_dashboard_pids())
+        if _alive(pid):
+            pids.add(pid)
+        for p in sorted(pids):
+            _kill(p)
         for _ in range(10):
             if not dashboard_up():
                 break
             time.sleep(0.5)
+        if dashboard_up():
+            # Jo bhi bacha hai us par SIGKILL ki aakhri koshish.
+            for p in _dashboard_pids():
+                try:
+                    os.kill(p, signal.SIGKILL)
+                except OSError:
+                    pass
+            for _ in range(10):
+                if not dashboard_up():
+                    break
+                time.sleep(0.5)
         out("Dashboard band ho gaya." if not dashboard_up()
             else "Dashboard abi bhi jawab de raha hai, PID check karo.")
     else:
         out("Dashboard pehle se band hai.")
-    try:
-        DASH_PID.unlink()
-    except OSError:
-        pass
+    if dashboard_up():
+        # Band nahi hua to PID file delete mat karo; asal PID likh do
+        # taake agli (sudo) down ko process mil jaye.
+        remaining = _dashboard_pids()
+        if remaining:
+            try:
+                DASH_PID.write_text(str(remaining[0]))
+            except OSError:
+                pass
+    else:
+        try:
+            DASH_PID.unlink()
+        except OSError:
+            pass
     if all_services:
         pids = set(_omni_pids())
         pid = _pid(OMNI_PID)
@@ -284,6 +363,9 @@ def status(out=print):
     dash = dashboard_up()
     omni, count = omniroute_up()
     dash_pid = _pid(DASH_PID)
+    if not _alive(dash_pid):
+        scanned = _dashboard_pids()
+        dash_pid = scanned[0] if scanned else dash_pid
     dash_priv = dash and _proc_uid(dash_pid) == "0"
     out(f"Dashboard : {'UP  ' + URL + (' (PRIVILEGED/root)' if dash_priv else '') if dash else 'DOWN'}")
     out(f"Mode      : {'PRIVILEGED (sudo, full permission)' if config.IS_ROOT else 'normal user (full permission ke liye: sudo bugstrike up)'}")
