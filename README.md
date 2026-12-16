@@ -68,15 +68,15 @@
 
 ```mermaid
 flowchart LR
-    U[User: Terminal / Browser] --> D[Dashboard + CLI<br/>127.0.0.1:8765]
-    D --> C[Coordinator Agent<br/>plan / assign / check / reassign]
-    C <--> O[OmniRoute Brain<br/>localhost:20128/v1]
-    C --> A[Specialized Agents<br/>Recon | Web | API | WordPress<br/>Takeover | Server]
-    A <--> B[Shared Blackboard<br/>discussion + FP verify]
-    A --> S[Skills - 6<br/>OWASP Top 10]
-    A --> T[386 Tools Registry<br/>auto-install, parallel x3]
-    G[Scope Guard<br/>confirm once + subdomains] --> T
-    B --> R[Reports + Memory<br/>reports/&lt;domain&gt;/ resume]
+    U["User: Terminal / Browser"] --> D["Dashboard + CLI<br/>127.0.0.1:8765"]
+    D --> C["Coordinator Agent<br/>plan / assign / check / reassign"]
+    C <--> O["OmniRoute Brain<br/>localhost:20128/v1"]
+    C --> A["Specialized Agents<br/>Recon, Web, API, WordPress<br/>Takeover, Server"]
+    A <--> B["Shared Blackboard<br/>discussion + FP verify"]
+    A --> S["Skills - 6<br/>OWASP Top 10"]
+    A --> T["386 Tools Registry<br/>auto-install, parallel x3"]
+    G["Scope Guard<br/>confirm once + subdomains"] --> T
+    B --> R["Reports + Memory<br/>reports/domain/ resume"]
     R -. resume .-> C
 ```
 
