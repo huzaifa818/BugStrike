@@ -47,3 +47,9 @@ def test_origin_and_dns_tasks_do_not_claim_owasp_a05():
             assert "A05" not in t["owasp_areas"]
     gau = [d for t in tasks for d in t["decisions"] if d["action"] == "gau"]
     assert gau and gau[0]["args"]["timeout"] == 60
+
+
+def test_report_redacts_origin_ips():
+    out = reports.redact({"host_ip": "203.0.113.9",
+                          "candidates": [{"ip": "203.0.113.10"}]})
+    assert "203.0.113" not in json.dumps(out)

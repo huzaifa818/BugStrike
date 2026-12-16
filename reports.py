@@ -51,7 +51,8 @@ def redact(value):
     """Secrets report mein kabhi na jayein; ANSI codes bhi saaf."""
     if isinstance(value, dict):
         return {k: ("[REDACTED]" if re.search(
-            r"(?i)password|api[_-]?key|secret|token|cookie|authorization", str(k))
+            r"(?i)password|api[_-]?key|secret|token|cookie|authorization"
+            r"|^(host_)?ip$|^origin_ip$", str(k))
             else redact(v)) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
