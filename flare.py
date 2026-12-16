@@ -19,7 +19,7 @@ import urllib.request
 import urllib.parse
 
 import config
-from scope import check_scope, extract_host
+from scope import check_scope, extract_host, is_ip
 
 CF_CACHE = config.LOG_DIR / "cloudflare-ranges.txt"
 
@@ -154,6 +154,31 @@ def _passive_ips(domain):
     return found
 
 
+def asn_lookup(ip):
+    """Free ASN/org lookup (best-effort); (asn:int|None, org:str)."""
+    try:
+        data = _get_json(f"https://ipwho.is/{ip}", timeout=10)
+        conn = data.get("connection") or {}
+        return conn.get("asn"), str(conn.get("org") or conn.get("isp") or "")
+    except Exception:
+        return None, ""
+
+
+def _cert_sans(tls):
+    """SANs from DER cert. Unverified context mein getpeercert() khali hota hai,
+    is liye pehle wala tls_san_exact kabhi match hi nahi hota tha."""
+    try:
+        from cryptography import x509
+        from cryptography.x509.oid import ExtensionOID
+        der = tls.getpeercert(binary_form=True)
+        cert = x509.load_der_x509_certificate(der)
+        ext = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME)
+        return list(ext.value.get_values_for_type(x509.DNSName))
+    except Exception:
+        cert = tls.getpeercert(binary_form=False) or {}
+        return [v for k, v in cert.get("subjectAltName", []) if k == "DNS"]
+
+
 def active_verify(domain, ip, timeout=8):
     """Direct SNI/Host probe of a candidate (authorized scope only)."""
     echoes, headers, status = [], {}, None
@@ -161,8 +186,7 @@ def active_verify(domain, ip, timeout=8):
         ctx = ssl._create_unverified_context()
         with socket.create_connection((ip, 443), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=domain) as tls:
-                cert = tls.getpeercert(binary_form=False) or {}
-                sans = [v for k, v in cert.get("subjectAltName", []) if k == "DNS"]
+                sans = _cert_sans(tls)
                 if domain in sans or any(s.startswith("*.") and domain.endswith(s[1:]) for s in sans):
                     echoes.append("tls_san_exact")
                 tls.sendall(f"GET / HTTP/1.1\r\nHost: {domain}\r\nConnection: close\r\n\r\n".encode())
@@ -173,13 +197,14 @@ def active_verify(domain, ip, timeout=8):
             if ":" in line:
                 k, v = line.split(":", 1)
                 headers[k.strip().lower()] = v.strip()
-        if status == 200 and domain.split(".")[0] in body.lower():
+        if status == 200 and not is_ip(domain) and domain.split(".")[0] in body.lower():
             echoes.append("html_match")
         if "rndr-id" in headers or "x-render-origin-server" in headers:
             echoes.append("paas_header_echo")
     except Exception:
         echoes.append("unreachable")
-    cls = classify_candidate(ip, headers=headers)
+    asn, org = asn_lookup(ip)
+    cls = classify_candidate(ip, asn=asn, org=org, headers=headers)
     if cls["edge_type"] == "SERVERLESS":
         echoes.append("serverless")
     return {"active_status": status, "echoes": echoes, **cls, **does_score(echoes)}
@@ -241,6 +266,29 @@ async def flare_origin(domain: str, confirm_scope: bool = False, active: bool = 
     check_scope(host)
     if not confirm_scope:
         return {"ok": False, "error": "confirm_scope=True required (authorized testing only)"}
+    if is_ip(host):
+        # IP input: domain nahi manga jayega. Ye IP khud candidate hai;
+        # classify karo (CDN/PaaS/serverless/origin-like) + reverse DNS.
+        loop = asyncio.get_event_loop()
+        asn, org = await loop.run_in_executor(None, asn_lookup, host)
+        nets = cloudflare_networks()
+        cls = classify_candidate(host, asn=asn, org=org, behind_cdn=False)
+        if is_cloudflare_ip(host, nets) or asn == 13335:
+            cls = {"edge_type": "CDN_EDGE", "is_cdn": True, "paas_provider": ""}
+        try:
+            reverse = socket.gethostbyaddr(host)[0]
+        except Exception:
+            reverse = ""
+        row = {"ip": host, "hostnames": [reverse] if reverse else [],
+               "sources": ["direct-ip-input"], "asn": asn, "org": org,
+               **score_candidate(1, True), **cls, **does_score([])}
+        if active:
+            probe_host = reverse or host
+            row.update(await loop.run_in_executor(
+                None, active_verify, probe_host, host))
+        return {"ok": True, "domain": host, "target_type": "ip",
+                "passive_names": 0, "candidate_count": 1, "candidates": [row],
+                "note": "IP input direct classify kiya; CONFIRMED heuristic hai, manual verification zaroori."}
     loop = asyncio.get_event_loop()
     names = await loop.run_in_executor(None, _passive_names, host)
     nets = cloudflare_networks()
@@ -261,7 +309,10 @@ async def flare_origin(domain: str, confirm_scope: bool = False, active: bool = 
     results = []
     for entry in candidates.values():
         scored = score_candidate(len(entry["sources"]), True)
-        cls = classify_candidate(entry["ip"])
+        asn, org = await loop.run_in_executor(None, asn_lookup, entry["ip"])
+        cls = classify_candidate(entry["ip"], asn=asn, org=org)
+        if cls["edge_type"] == "SERVERLESS":
+            continue
         echoes = ["source_diversity"] if len(entry["sources"]) >= 2 else []
         row = {"ip": entry["ip"], "hostnames": sorted(entry["hostnames"])[:20],
                "sources": sorted(entry["sources"]), **scored, **cls,

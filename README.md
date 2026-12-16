@@ -214,9 +214,11 @@ Natural language goals, the agents choose the tools:
 bugstrike agent "example.com ki security check karo, kamzoriyan dhundo"
 bugstrike agent "example.com ka origin IP dhundo" --max-steps 8
 bugstrike agent "example.com full recon" --dry-run   # plan only, no tool runs
+bugstrike agent "203.0.113.10 ki security check karo"  # IP target bhi chalta hai, domain nahi mangega
 bugstrike chat                                       # interactive goals
 bugstrike recon example.com
 bugstrike origin example.com
+bugstrike origin 203.0.113.10 --active   # IP input: direct classify (CDN/PaaS/origin-like)
 bugstrike history
 ```
 

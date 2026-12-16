@@ -4,12 +4,22 @@ from typing import Dict, Any
 
 import kali_tools
 from reports import save_report, log_history
-from scope import check_scope
+from scope import check_scope, host_url, is_cidr, is_ip
 
 
 async def bug_bounty_recon(domain: str, max_nuclei_hosts: int = 50) -> Dict[str, Any]:
     """subfinder + amass -> httpx -> gau/wayback -> nuclei on ALL live hosts (capped)."""
     check_scope(domain)
+    if is_ip(domain) or is_cidr(domain):
+        # IP target: subdomain/gau domain tools nahi chalenge.
+        url = host_url(domain)
+        results: Dict[str, Any] = {"domain": domain, "target_type": "ip", "phases": {}}
+        results["phases"]["nmap"] = await kali_tools.nmap_scan(domain)
+        results["phases"]["httpx"] = await kali_tools.httpx_probe(url)
+        results["phases"]["nuclei"] = await kali_tools.nuclei_scan(url, severity="critical,high")
+        results["report"] = save_report(f"recon-{domain}", results)
+        log_history({"workflow": "ip_recon", "target": domain})
+        return results
     results: Dict[str, Any] = {"domain": domain, "phases": {}}
     subdomains = set()
     sub = await kali_tools.subfinder_enum(domain)

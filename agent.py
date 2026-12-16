@@ -24,7 +24,7 @@ from pathlib import Path
 
 import config
 import registry
-from scope import extract_host, in_scope
+from scope import extract_host, host_url, in_scope, is_cidr, is_ip
 
 ACTIONS = [
     "recon", "origin", "nmap", "nuclei", "httpx", "subfinder", "amass",
@@ -176,14 +176,29 @@ class Live:
 # ---------- target extraction ----------
 _DOMAIN_RE = re.compile(
     r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:/[^\s\"']*)?", re.I)
+_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?(?::\d{1,5})?\b")
+_IPV6_RE = re.compile(r"\[([0-9a-fA-F:]+)\](?::\d{1,5})?|\b([0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}(?:/\d{1,3})?)\b")
 
 
 def extract_target(goal):
-    """Goal text se pehla domain/URL nikalo. URL ho to poora URL rakho."""
-    m = re.search(r"https?://[^\s\"']+", goal or "")
+    """Goal se pehla target nikalo: URL, domain, IPv4, IPv6 ya CIDR.
+
+    IP input par domain nahi manga jayega; IP khud target hai.
+    """
+    text = goal or ""
+    m = re.search(r"https?://[^\s\"']+", text)
     if m:
         return m.group(0).rstrip(".,)"), extract_host(m.group(0))
-    m = _DOMAIN_RE.search(goal or "")
+    for m in _IPV4_RE.finditer(text):
+        cand = m.group(0)
+        host = extract_host(cand)
+        if is_ip(host) or is_cidr(host):
+            return cand, host
+    for m in _IPV6_RE.finditer(text):
+        cand = m.group(1) or m.group(2) or ""
+        if cand.count(":") >= 2 and (is_ip(cand) or is_cidr(cand)):
+            return cand, extract_host(cand)
+    m = _DOMAIN_RE.search(text)
     if m:
         host = m.group(1).lower()
         return host, host
@@ -419,7 +434,7 @@ def parse_technology(results):
 
 def fingerprint_decisions(host):
     """Phase 0: technology pehle, parallel. Dirb waghera abi nahi."""
-    url = f"https://{host}"
+    url = host_url(host)
     return [
         {"thought": "technology pehle: whatweb se CMS/framework", "action": "whatweb",
          "target": url, "args": {}, "summary": ""},
@@ -435,7 +450,8 @@ def fingerprint_decisions(host):
 def recommend_tools(tech, goal, host):
     """Detected technology ke hisaab se agle tools, har ek ki wajah ke saath."""
     techs = set((tech or {}).get("technologies") or [])
-    url = f"https://{host}"
+    url = host_url(host)
+    ip_target = is_ip(host) or is_cidr(host)
     g = (goal or "").lower()
     recs = []
 
@@ -459,7 +475,8 @@ def recommend_tools(tech, goal, host):
             add("dalfox", url, {}, "PHP + parameter hint, dalfox XSS")
         else:
             add("katana", url, {}, "PHP mila lekin parameter nahi, pehle katana se URLs/params")
-            add("gau", host, {}, "PHP mila, gau se purane parameter walay URLs")
+            if not ip_target:
+                add("gau", host, {}, "PHP mila, gau se purane parameter walay URLs")
         add("dirsearch", url, {"extensions": "php,html,txt,bak"},
             "PHP stack, dirsearch php extensions ke saath (blind dirb nahi)")
     if techs & {"Node.js", "React", "Next.js", "Vue.js", "Angular"}:
@@ -482,9 +499,13 @@ def recommend_tools(tech, goal, host):
     if "REST API" in techs and "GraphQL" not in techs:
         add("arjun", url, {}, "API hint mila, arjun se hidden parameters")
         add("nuclei", url, {"tags": "api,exposure"}, "API templates")
-    if "Cloudflare" in techs or (tech or {}).get("waf") == "Cloudflare":
+    if not ip_target and ("Cloudflare" in techs or (tech or {}).get("waf") == "Cloudflare"):
         add("origin", host, {}, "Cloudflare mila, origin IP candidates dhundoon gi")
-    if not recs:
+    if not recs and ip_target:
+        add("nmap", host, {}, "IP target: ports/services pehle")
+        add("httpx", url, {}, "IP target: web service/tech confirm")
+        add("nuclei", url, {}, "IP target: aam nuclei templates")
+    elif not recs:
         add("recon", host, {}, "technology clear nahi, pehle recon se surface dekhoon gi")
         add("katana", url, {}, "technology clear nahi, katana se routes/params")
         add("nuclei", url, {}, "technology clear nahi, aam nuclei templates")
@@ -495,9 +516,12 @@ def recommend_tools(tech, goal, host):
 def heuristic_plan(goal, host, tech=None):
     """Model na mile to bhi kaam ruke nahi: goal ke keywords se plan."""
     g = (goal or "").lower()
-    url = f"https://{host}"
+    url = host_url(host)
     plan = []
-    if any(k in g for k in ("origin", "cloudflare", "real ip", "asli ip")):
+    if is_ip(host) or is_cidr(host):
+        # IP khud target hai; origin/subdomain tools domain mangte hain, wo nahi.
+        plan += [("nmap", host, {}), ("httpx", url, {}), ("whatweb", url, {})]
+    elif any(k in g for k in ("origin", "cloudflare", "real ip", "asli ip")):
         plan.append(("origin", host, {}))
     if any(k in g for k in ("sql", "injection")):
         plan.append(("sqlmap", url, {}))
@@ -527,15 +551,17 @@ async def execute_action(decision, host):
     thost = extract_host(target)
     if action not in ("finish", "install_tool") and thost and not in_scope(thost):
         return {"ok": False, "error": f"Target {thost} scope ke bahir hai, skip kar diya."}
-    url = target if "://" in target else f"https://{target}"
+    url = target if "://" in target else host_url(target)
     domain = thost or host
     try:
+        if action in ("subfinder", "amass", "gau", "waybackurls") and (is_ip(domain) or is_cidr(domain)):
+            return {"ok": False, "error": f"{action} domain tool hai; IP target par nmap/httpx/nuclei chalao."}
         if action == "recon":
             import workflows
             return await workflows.bug_bounty_recon(domain)
         if action == "origin":
             from flare import flare_origin
-            return await flare_origin(domain, confirm_scope=True)
+            return await flare_origin(domain, confirm_scope=True, active=True)
         if action == "install_tool":
             return await registry.install_tool(str(args.get("name") or target))
         if action == "msf_search":

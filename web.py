@@ -22,7 +22,7 @@ from urllib.parse import urlparse, parse_qs
 import config
 import livelog
 import registry
-from scope import confirm_scope, extract_host, in_scope
+from scope import confirm_scope, extract_host, in_scope, is_cidr, is_ip, valid_target
 
 HOST = os.getenv("BUGSTRIKE_HOST", "127.0.0.1")
 PORT = int(os.getenv("BUGSTRIKE_PORT", "8765"))
@@ -64,10 +64,10 @@ def start_job(goal, max_steps=12, parallel=3):
     from agent import extract_target
     _target, host = extract_target(goal)
     if not host:
-        return {"ok": False, "error": "Goal mein domain likho, jaisay: example.com ki security check karo"}
+        return {"ok": False, "error": "Goal mein domain ya IP likho, jaisay: example.com ya 203.0.113.10 ki security check karo"}
     if not in_scope(host):
         return {"ok": False, "need_scope": True, "host": host,
-                "error": f"Scope confirm karo pehle: {host} + subdomains"}
+                "error": f"Scope confirm karo pehle: {host}" + ("" if is_ip(host) or is_cidr(host) else " + subdomains")}
     with _job_lock:
         if _job["running"]:
             return {"ok": False, "error": "Ek job pehle se chal raha hai. Pehle Stop karo."}
@@ -245,13 +245,13 @@ class Handler(BaseHTTPRequestHandler):
         data = self._body()
         if u.path == "/api/scope":
             host = extract_host(str(data.get("host", "")))
-            if not host or "." not in host:
-                return self._json({"ok": False, "error": "Sahi domain likho"}, 400)
+            if not valid_target(host):
+                return self._json({"ok": False, "error": "Sahi domain/IP/CIDR likho"}, 400)
             merged = list(config.load_scope())
             if host not in merged:
                 merged.append(host)
             saved = confirm_scope(merged)
-            livelog.log_line(f"Scope confirm ho gaya: {host} + subdomains")
+            livelog.log_line(f"Scope confirm ho gaya: {host}")
             return self._json({"ok": True, "scope": saved})
         if u.path == "/api/run":
             goal = str(data.get("goal", "")).strip()

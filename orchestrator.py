@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import config
+from scope import host_url, is_cidr, is_ip
 
 # ---------- OWASP Top 10 (2021) ----------
 OWASP_TOP10 = [
@@ -196,7 +197,8 @@ def plan_tasks(host, goal="", tech=None, memory=None):
     wordpress, api, takeover. Memory mein pending task ho to wahi
     pehle (resume), completed action repeat nahi hota.
     """
-    url = f"https://{host}"
+    url = host_url(host)
+    ip_target = is_ip(host) or is_cidr(host)
     techs = set((tech or {}).get("technologies") or [])
     g = (goal or "").lower()
     tasks = []
@@ -206,25 +208,37 @@ def plan_tasks(host, goal="", tech=None, memory=None):
                       "title": title, "status": "pending",
                       "decisions": decisions, "owasp_areas": list(owasp_areas)})
 
-    task("recon", "Surface recon: subdomains, live hosts, URLs", [
-        _d("subfinder", host, {}, "recon agent: subdomains surface ke liye", "recon"),
-        _d("gau", host, {}, "recon agent: purane URLs/params", "recon"),
-        _d("httpx", url, {}, "recon agent: live host + tech confirm", "recon"),
-    ])
+    if ip_target:
+        task("recon", "IP recon: live service + technology", [
+            _d("httpx", url, {}, "recon agent: IP par web service/tech confirm", "recon"),
+            _d("whatweb", url, {}, "recon agent: IP par technology fingerprint", "recon"),
+        ])
+    else:
+        task("recon", "Surface recon: subdomains, live hosts, URLs", [
+            _d("subfinder", host, {}, "recon agent: subdomains surface ke liye", "recon"),
+            _d("gau", host, {}, "recon agent: purane URLs/params", "recon"),
+            _d("httpx", url, {}, "recon agent: live host + tech confirm", "recon"),
+        ])
     task("server", "Server/infra: ports, services, SSH/FTP/DB exposure", [
         _d("nmap", host, {"ports": "21,22,23,25,53,80,110,143,443,445,993,995,"
                                   "3306,3389,5432,6379,8080,8443,27017"},
            "server agent: ports/services, SSH/FTP/DB khula hai ya nahi", "server"),
     ], owasp_areas=("A05",))
-    task("server", "DNS + email security: SPF, DKIM, DMARC, MX, zone", [
-        _d("dig", host, {"record": "TXT"}, "server agent: SPF record check", "server"),
-        _d("dig", f"_dmarc.{host}", {"record": "TXT"},
-           "server agent: DMARC policy check", "server"),
-        _d("dig", host, {"record": "MX"}, "server agent: mail servers", "server"),
-        _d("dig", f"default._domainkey.{host}", {"record": "TXT"},
-           "server agent: DKIM selector check", "server"),
-        _d("whois", host, {}, "server agent: registrar/ASN/expiry", "server"),
-    ], owasp_areas=("A05",))
+    if ip_target:
+        task("server", "Reverse DNS + ASN/whois", [
+            _d("dig", host, {"record": "PTR"}, "server agent: IP ka reverse hostname", "server"),
+            _d("whois", host, {}, "server agent: ASN/owner/range", "server"),
+        ], owasp_areas=("A05",))
+    else:
+      task("server", "DNS + email security: SPF, DKIM, DMARC, MX, zone", [
+          _d("dig", host, {"record": "TXT"}, "server agent: SPF record check", "server"),
+          _d("dig", f"_dmarc.{host}", {"record": "TXT"},
+             "server agent: DMARC policy check", "server"),
+          _d("dig", host, {"record": "MX"}, "server agent: mail servers", "server"),
+          _d("dig", f"default._domainkey.{host}", {"record": "TXT"},
+             "server agent: DKIM selector check", "server"),
+          _d("whois", host, {}, "server agent: registrar/ASN/expiry", "server"),
+      ], owasp_areas=("A05",))
     task("server", "TLS/certificate check", [
         _d("run_tool", url, {"name": "sslscan", "args": f"{host}:443"},
            "server agent: TLS version/cipher/cert expiry", "server"),
@@ -248,7 +262,7 @@ def plan_tasks(host, goal="", tech=None, memory=None):
             _d("nuclei", url, {"tags": "graphql,api,exposure"},
                "api agent: GraphQL/API templates", "api"),
         ], owasp_areas=("A01", "A04", "A07"))
-    if "Cloudflare" in techs or any(k in g for k in ("origin", "takeover", "cloudflare")):
+    if not ip_target and ("Cloudflare" in techs or any(k in g for k in ("origin", "takeover", "cloudflare"))):
         task("takeover", "Origin IP + takeover surface", [
             _d("origin", host, {}, "takeover agent: origin candidates", "takeover"),
         ], owasp_areas=("A05",))

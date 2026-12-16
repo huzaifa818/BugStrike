@@ -50,7 +50,7 @@ async function refreshStatus() {
   countUp($("stat-scope"), (s.scope||[]).length);
   renderAgents(s.agents);
   $("scope").innerHTML = s.scope.length
-    ? s.scope.map(x=>`<li>⌖ ${esc(x)} <span class="hint">(+ subdomains)</span></li>`).join("")
+    ? s.scope.map(x=>`<li>⌖ ${esc(x)}</li>`).join("")
     : "<li>abi koi scope confirm nahi</li>";
   $("skills").innerHTML = s.skills.length
     ? s.skills.map(x=>`<li>✦ ${esc(x.title)}</li>`).join("")
@@ -141,7 +141,7 @@ async function run() {
     body: JSON.stringify({goal, max_steps:+$("steps").value, parallel:+$("parallel").value})});
   if (res.need_scope) {
     pendingHost = res.host;
-    $("scopetext").textContent = `Scope confirm karo (sirf pehli dafa): ${res.host} + saaray subdomains. Sirf wahi target jis ki testing ki permission hai.`;
+    $("scopetext").textContent = `Scope confirm karo (sirf pehli dafa): ${res.host}. Sirf wahi target jis ki testing ki permission hai.`;
     $("scopebox").classList.remove("hidden");
   } else if (!res.ok) {
     alert(res.error || "Job start nahi hua");

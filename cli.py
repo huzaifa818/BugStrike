@@ -25,7 +25,7 @@ from pathlib import Path
 import config
 import registry
 from version import VERSION
-from scope import confirm_scope, extract_host, in_scope
+from scope import confirm_scope, extract_host, in_scope, is_cidr, is_ip, valid_target
 
 # ---------- small colour helpers (off when piped or NO_COLOR set) ----------
 _USE_COLOR = sys.stdout.isatty() and not os.getenv("NO_COLOR")
@@ -64,19 +64,20 @@ def ensure_scope(domain, input_fn=None, out=print):
     Existing confirmed entries are preserved (merged, not overwritten).
     """
     host = extract_host(domain)
-    if not host or ("." not in host and ":" not in host):
-        out(bad(f"Ye domain sahi nahi lag raha: {domain!r}"))
-        out("Example: bugstrike recon example.com")
+    if not valid_target(host):
+        out(bad(f"Ye target sahi nahi lag raha: {domain!r}"))
+        out("Example: bugstrike recon example.com  ya  bugstrike recon 203.0.113.10")
         return None
     if in_scope(host):
         return host
     out(warn("Scope confirm karna parega (sirf pehli dafa)."))
+    ip_like = is_ip(host) or is_cidr(host)
     out(f"  Target : {bold(host)}")
-    out(f"  Scope  : {host} + saaray subdomains (*.{host})")
+    out(f"  Scope  : {host}" + ("" if ip_like else f" + saaray subdomains (*.{host})"))
     out("  Sirf wahi target confirm karo jis ki testing ki permission hai.")
     try:
         answer = (input_fn or input)(
-            f"Kya {host} aur is ke subdomains authorized scope mein hain? [y/N] ")
+            f"Kya {host} authorized scope mein hai? [y/N] ")
     except (EOFError, KeyboardInterrupt):
         out("\nRuk gaya, kuch run nahi hua.")
         return None
@@ -88,7 +89,7 @@ def ensure_scope(domain, input_fn=None, out=print):
         merged.append(host)
     saved = confirm_scope(merged)
     out(ok(f"Scope confirm ho gaya: {', '.join(saved)}"))
-    out("Ab is domain par dobara nahi poochay ga.")
+    out("Ab is target par dobara nahi poochay ga.")
     return host
 
 
@@ -309,7 +310,7 @@ def cmd_agent(args):
     _target, host = extract_target(goal)
     if not host:
         try:
-            host = input("Target domain batao (example.com): ").strip()
+            host = input("Target batao (example.com ya IP): ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\nRuk gaya, kuch run nahi hua.")
             return 2
@@ -340,7 +341,7 @@ def cmd_chat(args):
             return 0
         _target, host = extract_target(goal)
         if not host:
-            print(warn("Goal mein domain bhi likho, jaisay: example.com ki security check karo"))
+            print(warn("Goal mein domain ya IP likho, jaisay: example.com ya 203.0.113.10 ki security check karo"))
             continue
         try:
             asyncio.run(run_agent(goal, host, max_steps=args.max_steps,
