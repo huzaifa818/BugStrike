@@ -24,6 +24,7 @@ from pathlib import Path
 
 import config
 import registry
+from version import VERSION
 from scope import confirm_scope, extract_host, in_scope
 
 # ---------- small colour helpers (off when piped or NO_COLOR set) ----------
@@ -271,9 +272,9 @@ def cmd_origin(args):
     if not host:
         return 2
     from flare import flare_origin
-    print(f"\nOrigin search start: {bold(host)}  (passive sources, FlareTracePro style)")
+    print(f"\nOrigin search start: {bold(host)}  (FlareTracer DOES/PaaS, active={args.active})")
     try:
-        result = asyncio.run(flare_origin(host, confirm_scope=True))
+        result = asyncio.run(flare_origin(host, confirm_scope=True, active=args.active))
     except Exception as e:
         print(bad(f"Origin search ruk gaya: {e}"))
         return 1
@@ -284,11 +285,17 @@ def cmd_origin(args):
     print(f"  Passive names : {result.get('passive_names', 0)}")
     print(f"  Candidates    : {result.get('candidate_count', 0)}")
     for cand in result.get("candidates", [])[:20]:
-        print(f"    {cand['ip']:<18} score {cand['score']} ({cand['label']})  "
-              f"{', '.join(cand.get('hostnames', [])[:3])}")
+        print(f"    {cand['ip']:<18} score {cand['score']} ({cand['label']}) "
+              f"{cand.get('edge_type','')} DOES {cand.get('does_probability','')} "
+              f"{cand.get('does_verdict','')}  {', '.join(cand.get('hostnames', [])[:3])}")
     if result.get("note"):
         print(warn(result["note"]))
     return 0
+
+
+def cmd_update(_args):
+    import updater
+    return updater.update()
 
 
 def cmd_agent(args):
@@ -361,11 +368,14 @@ def build_parser():
                "  bugstrike models\n"
                "  bugstrike ask \"nmap service scan kaise karoon?\"\n"
                "  bugstrike recon example.com\n"
-               "  bugstrike origin example.com\n"
+               "  bugstrike origin example.com --active\n"
+               "  bugstrike update\n"
+               "  bugstrike --version\n"
                "  bugstrike agent \"example.com ki security check karo\"\n"
                "  bugstrike chat\n",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    p.add_argument("--version", action="version", version=f"BugStrike {VERSION}")
     sub = p.add_subparsers(dest="command")
 
     up_p = sub.add_parser("up", help="Sab start karo: OmniRoute + dashboard (browser), terminal live log")
@@ -395,6 +405,8 @@ def build_parser():
 
     o = sub.add_parser("origin", help="Cloudflare ke peechay origin IP candidates (passive)")
     o.add_argument("domain", help="Domain, e.g. example.com")
+    o.add_argument("--active", action="store_true", help="Active verification: TLS SNI + Host + HTML match (DOES)")
+    sub.add_parser("update", help="Latest main se update karo (local changes stash/backup)")
 
     ag = sub.add_parser("agent", help="Natural language goal do, tool agent khud chune ga; independent tools parallel (live progress)")
     ag.add_argument("goal", nargs="+", help='Goal quotes mein, jaisay "example.com ki security check karo"')
@@ -429,6 +441,7 @@ _COMMANDS = {
     "ask": cmd_ask,
     "recon": cmd_recon,
     "origin": cmd_origin,
+    "update": cmd_update,
     "agent": cmd_agent,
     "chat": cmd_chat,
 }

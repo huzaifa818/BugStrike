@@ -270,7 +270,7 @@ async def check_setup() -> str:
 @mcp.tool()
 async def health() -> str:
     """Quick health check."""
-    return _j({"status": "ok", "server": "bugstrike", "version": "2.0.0",
+    return _j({"status": "ok", "server": "bugstrike", "version": __import__("version").VERSION,
                "registry_tools": len(registry.REGISTRY)})
 
 
@@ -303,5 +303,5 @@ async def doctor() -> str:
     return _j(privileges.doctor(registry))
 
 if __name__ == "__main__":
-    log.info("Starting BugStrike MCP server v2.0.0")
+    log.info("Starting BugStrike MCP server v1.2.0")
     mcp.run()

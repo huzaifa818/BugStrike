@@ -59,6 +59,9 @@
 - **Parallel tools:** up to 3 independent tools at once by default, live in terminal and browser
 - **Animated dashboard** at `http://127.0.0.1:8765` with agent cards, discussion panel and live log
 - **MCP server** (`server.py`) for Claude Code / Cline and other MCP clients
+- **FlareTracer origin engine:** DOES echo scoring, PaaS-aware classification (Render/Heroku/Fly.io), serverless detection, ASN-unknown retention, free sources (ThreatMiner, urlscan IPs), `bugstrike origin <domain> --active` TLS/Host/HTML verification. CONFIRMED is a heuristic label, not proof.
+- **Self-update:** `bugstrike update` syncs latest main (local changes stashed/backed up first); `bugstrike --version` shows the version.
+- **18 skills:** original 6 + 12 cybersecurity skills (white-box pentest, scope/RoE, attack surface, IDOR/BOLA/BFLA, takeover, JWT/OAuth, SSRF, Nmap, Nuclei triage, DMARC audit, CTF mentor, report writer).
 - **Zero refusal inside confirmed scope:** try, install, alternative tool, adapt. Outside scope stays blocked.
 - **Root-aware:** `sudo bugstrike up` for privileged tools (nmap SYN scan, masscan, responder); without root it uses fallbacks and shows the exact sudo command instead of stopping
 
@@ -73,7 +76,7 @@ flowchart LR
     C <--> O["OmniRoute Brain<br/>localhost:20128/v1"]
     C --> A["Specialized Agents<br/>Recon, Web, API, WordPress<br/>Takeover, Server"]
     A <--> B["Shared Blackboard<br/>discussion + FP verify"]
-    A --> S["Skills - 6<br/>OWASP Top 10"]
+    A --> S["Skills - 18<br/>OWASP Top 10"]
     A --> T["386 Tools Registry<br/>auto-install, parallel x3"]
     G["Scope Guard<br/>confirm once + subdomains"] --> T
     B --> R["Reports + Memory<br/>reports/domain/ resume"]
@@ -535,7 +538,7 @@ BugStrike/
   install-cli.sh        installs ~/.local/bin or /usr/bin command
   mcp-config.example.json
   AGENT_INSTRUCTIONS.md
-  skills/               6 skills + README + SKILL-WRITER-PROMPT.md
+  skills/               18 skills + README + SKILL-WRITER-PROMPT.md
   tests/                test suite
   docs/                 dashboard screenshot, architecture diagram
   .github/workflows/    CI (Python 3.10 / 3.11 / 3.12)

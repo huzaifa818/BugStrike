@@ -2,7 +2,7 @@ import agent, registry, skills_loader
 
 def test_five_skills_loaded_no_duplicate():
     skills = skills_loader.list_skills()
-    assert len(skills) == 6
+    assert len(skills) == 18
     text = skills_loader.load_skills_text()
     assert len(text) < 60000
     for title in ["Deep Recon", "Web Vuln", "API Security", "WordPress Deep", "Takeover", "Server"]:

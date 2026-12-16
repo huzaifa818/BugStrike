@@ -118,7 +118,7 @@ def status_payload():
     except Exception:
         agents = []
     return {
-        "ok": True, "service": "bugstrike", "version": "2.0.0",
+        "ok": True, "service": "bugstrike", "version": __import__("version").VERSION,
         "omniroute": {"url": config.OMNIROUTER_BASE_URL, "up": ok, "models": models,
                       "default_model": config.OMNIROUTER_DEFAULT_MODEL},
         "tools": {"registry": len(registry.REGISTRY),
@@ -148,7 +148,7 @@ def _privileges_payload():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BugStrike/2.0"
+    server_version = "BugStrike/1.2.0"
 
     def log_message(self, fmt, *args):  # dashboard log saaf rakho
         pass
