@@ -81,3 +81,25 @@ class OmniRouter:
             raise RuntimeError("Empty OmniRouter reply: " + str(data)[:400])
         except (KeyError, IndexError, TypeError, AttributeError):
             raise RuntimeError(f"Unexpected OmniRouter response: {str(data)[:400]}")
+
+
+async def health(base_url=None, api_key=None):
+    """Alag states: reachable / authenticated / models / chat_ok."""
+    import aiohttp as _a
+    url=(base_url or config.OMNIROUTER_BASE_URL).rstrip("/")
+    key=api_key if api_key is not None else config.OMNIROUTER_API_KEY
+    out={"reachable":False,"authenticated":False,"models":0,"chat_ok":False,"error":""}
+    if not key:
+        out["error"]="API key set nahi"; return out
+    try:
+        async with _a.ClientSession(timeout=_a.ClientTimeout(total=6),
+                headers={"Authorization":f"Bearer {key}"}) as s:
+            async with s.get(url+"/models") as r:
+                out["reachable"]=True
+                out["authenticated"]=r.status==200
+                if r.status!=200:
+                    out["error"]=f"models HTTP {r.status} (key/auth check karo)"; return out
+                data=await r.json(); out["models"]=len(data.get("data",[]))
+    except Exception as e:
+        out["error"]=f"OmniRoute reachable nahi: {e}"; return out
+    return out

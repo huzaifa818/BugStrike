@@ -1,6 +1,7 @@
 """Safe Kali tool execution: no shell, scope-checked, auto-install on demand."""
 import asyncio
 import json
+import re
 import shlex
 import shutil
 from typing import List, Dict, Any, Optional
@@ -32,6 +33,10 @@ async def run_command(cmd: List[str], timeout: int = None,
                 "stdout": stdout.decode(errors="replace")[:config.MAX_OUTPUT_BYTES],
                 "stderr": stderr.decode(errors="replace")[:config.MAX_OUTPUT_BYTES],
                 "command": cmd}
+    except asyncio.CancelledError:
+        if proc and proc.returncode is None:
+            proc.kill(); await proc.wait()
+        raise
     except FileNotFoundError as e:
         return {"ok": False, "error": f"tool not found: {e}", "command": cmd}
     except Exception as e:
@@ -65,9 +70,16 @@ def binary(name: str) -> str:
 
 async def run_tool(name: str, args: str = "", target: str = "",
                    timeout: int = None, input_data: str = None) -> Dict[str, Any]:
-    """Generic runner for any registry tool. Scope-checked when target given."""
-    if target:
-        check_scope(target)
+    """Generic runner. Fail-closed: target lazmi hai, scope check hamesha."""
+    if not str(target or "").strip():
+        raise ScopeError("run_tool ke liye target lazmi hai (scope fail-closed).")
+    check_scope(target)
+    # args mein chhupa doosra host/IP bhi scope se bahir na jaye
+    for tok in shlex.split(args or ""):
+        h = tok.strip("=,;")
+        if ("://" in h or re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}(:\d+)?(/\S*)?", h)
+                or re.fullmatch(r"([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(/\S*)?", h, re.I)):
+            check_scope(h)
     err = await ensure_tool(name)
     if err:
         return err

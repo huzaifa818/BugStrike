@@ -48,7 +48,7 @@ def _run_job(goal, host, max_steps, parallel):
     try:
         result = asyncio.run(run_agent(
             goal, host, max_steps=max_steps, parallel=parallel,
-            live=live, orchestrator=True,
+            live=live, orchestrator=True, cancel_event=_job["cancel"],
             ensure_scope_fn=lambda h: h if in_scope(h) else None))
         _job["result"] = {"ok": bool(result.get("ok")),
                           "error": result.get("error", "")}
@@ -86,8 +86,8 @@ def stop_job():
     # Agent loop cooperative hai; process level stop service.down karta hai.
     # Yahan flag + note: current step ke baad rukne ki koshish, warna down.
     _job["cancel"].set()
-    livelog.log_line("Stop manga gaya hai. Current step ke baad rukega; "
-                     "foran band karna ho to terminal mein: bugstrike down")
+    livelog.log_line("Stop manga gaya hai. Agent agle check par rukega, "
+                     "chal raha tool cancel hoga.")
     return {"ok": True, "running": _job["running"]}
 
 
@@ -148,7 +148,7 @@ def _privileges_payload():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BugStrike/1.2.0"
+    server_version = "BugStrike/1.3.0"
 
     def log_message(self, fmt, *args):  # dashboard log saaf rakho
         pass

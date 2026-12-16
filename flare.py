@@ -1,4 +1,4 @@
-"""FlareTracer-style Cloudflare origin discovery (passive-first, v1.2.0).
+"""FlareTracer-style Cloudflare origin discovery (passive-first, v1.3.0).
 
 Latest FlareTracer features inside BugStrike: DOES echo scoring
 (hand-weighted log-odds, not calibrated probability), PaaS-aware

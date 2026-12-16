@@ -4,6 +4,7 @@ Har skill ek .md file hai skills/ mein (ya skills/<name>/SKILL.md).
 Agent system prompt mein saari skills jud jati hain. Skill likhwane ka
 prompt template: skills/SKILL-WRITER-PROMPT.md
 """
+import re
 from pathlib import Path
 
 import config
@@ -31,6 +32,18 @@ def list_skills():
                     "path": str(p.relative_to(config.BASE_DIR))})
     return out
 
+
+def load_relevant_skills_text(goal="", tech="", limit=4):
+    """Sirf goal/tech se relevant skills prompt mein (sab 18 nahi)."""
+    words={w for w in re.findall(r"[a-z]{3,}", (goal+" "+str(tech)).lower())}
+    scored=[]
+    for s in list_skills():
+        text=(config.BASE_DIR/s["path"]).read_text(errors="ignore")
+        score=sum(1 for w in words if w in (s["name"]+" "+s["title"]+" "+text[:2000]).lower())
+        scored.append((score,s,text))
+    scored.sort(key=lambda x:-x[0])
+    chosen=[x for x in scored if x[0]>0][:limit] or scored[:2]
+    return "".join(f"\n\n## Skill: {s['title']}\n{t.strip()[:6000]}" for _,s,t in chosen)
 
 def load_skills_text():
     """Saari skills ka text ek saath (agent prompt ke liye)."""

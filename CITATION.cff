@@ -1,4 +1,4 @@
-cff-version: 1.2.0
+cff-version: 1.3.0
 message: "If you use BugStrike, please cite it as below."
 title: "BugStrike: Multi-Agent AI Security Testing Framework"
 abstract: "A multi-agent AI security testing framework for Kali Linux with a coordinator agent, specialized agents, shared blackboard discussion, false-positive verification, per-domain memory and resume, OWASP Top 10 coverage, and a 386-tool auto-install registry, powered by a local OmniRoute AI gateway."
@@ -6,7 +6,7 @@ authors:
   - family-names: "Khan"
     given-names: "Muhammad Huzaifa"
     alias: huzaifa818
-version: 1.2.0
+version: 1.3.0
 date-released: 2026-12-16
 license: MIT
 repository-code: "https://github.com/huzaifa818/BugStrike"

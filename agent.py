@@ -266,7 +266,7 @@ def _system_prompt(host, goal='', tech=''):
     tools = ", ".join(sorted(registry.REGISTRY.keys())[:60])
     try:
         import skills_loader
-        _skills = skills_loader.load_skills_text()
+        _skills = skills_loader.load_relevant_skills_text(goal, tech)
     except Exception:
         _skills = ""
     return (
@@ -687,7 +687,7 @@ async def _run_batch(decisions, host, execute_fn, live, dry_run, parallel):
 async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                     live=None, decider=None, execute_fn=None, ensure_scope_fn=None,
                     parallel=3, tech_first=True, orchestrator=False,
-                    coordinator=None):
+                    coordinator=None, cancel_event=None):
     """Agent loop. Ek step = ek round: single tool ya parallel batch.
 
     Model independent tools ek batch mein de sakta hai (parallel
@@ -720,7 +720,10 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
     fallback = None
     summary = ""
     started = time.time()
+    cancelled=False
     try:
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError()
         if tech_first:
             # Phase 0 technology-first: whatweb+httpx+curl headers+wafw00f
             # parallel, phir technology parse karke hi agle tools chunein ge.
@@ -763,6 +766,8 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
             history.append("coordinator plan/discussion: " + " | ".join(
                 f"[{m['agent']}] {m['text']}" for m in coord.board.messages[-8:]))
         for n in range(1, max_steps + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled=True; summary="User ne Stop kiya."; break
             try:
                 if fallback is not None:
                     if not fallback:
@@ -848,6 +853,8 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                 summary = finish.get("summary") or "Goal cover ho gaya."
                 steps.append({**finish, "result": "finish", "step": n})
                 break
+    except asyncio.CancelledError:
+        cancelled=True; summary=summary or "User ne Stop kiya."
     except KeyboardInterrupt:
         live.note("Ctrl+C: ruk gayi, jo ho gaya us ki report save kar rahi hoon.")
         summary = summary or "User ne beech mein roka (Ctrl+C)."
@@ -863,6 +870,8 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
         # phir FP verification + OWASP coverage + memory checkpoint.
         try:
             for _round in range(2):
+                if cancelled or (cancel_event is not None and cancel_event.is_set()):
+                    break
                 reassign = coord.check_and_reassign(steps)
                 # sirf kamyab steps done hain: fail hua nmap (ports) dobara
                 # assign hoga, pehle ye filter usay hamesha ke liye rok deta tha

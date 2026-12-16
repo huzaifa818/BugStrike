@@ -303,5 +303,5 @@ async def doctor() -> str:
     return _j(privileges.doctor(registry))
 
 if __name__ == "__main__":
-    log.info("Starting BugStrike MCP server v1.2.0")
+    log.info("Starting BugStrike MCP server v1.3.0")
     mcp.run()

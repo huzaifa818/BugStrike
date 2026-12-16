@@ -294,6 +294,23 @@ def cmd_origin(args):
     return 0
 
 
+def cmd_setup(_args):
+    """Guided setup: .env preserve, OmniRoute health, agla step batao."""
+    import asyncio as _a
+    env=Path(config.BASE_DIR)/".env"
+    print("BugStrike setup")
+    print("  .env:", "mojood hai (preserve)" if env.exists() else "nahi hai, .env.example se banao")
+    print("  OmniRoute URL:", config.OMNIROUTER_BASE_URL)
+    print("  API key:", "set hai" if config.OMNIROUTER_API_KEY else "set nahi (.env mein OMNIROUTER_API_KEY)")
+    print("  Model:", config.OMNIROUTER_DEFAULT_MODEL)
+    try:
+        from omnirouter import health
+        h=_a.run(health()); print("  Health:", h)
+    except Exception as e:
+        print("  Health check fail:", e)
+    print("Agla step: bugstrike up  phir browser http://127.0.0.1:8765")
+    return 0
+
 def cmd_update(_args):
     import updater
     return updater.update()
@@ -407,6 +424,7 @@ def build_parser():
     o = sub.add_parser("origin", help="Cloudflare ke peechay origin IP candidates (passive)")
     o.add_argument("domain", help="Domain, e.g. example.com")
     o.add_argument("--active", action="store_true", help="Active verification: TLS SNI + Host + HTML match (DOES)")
+    sub.add_parser("setup", help="Guided setup check: .env, OmniRoute health, agla step")
     sub.add_parser("update", help="Latest main se update karo (local changes stash/backup)")
 
     ag = sub.add_parser("agent", help="Natural language goal do, tool agent khud chune ga; independent tools parallel (live progress)")
@@ -442,7 +460,8 @@ _COMMANDS = {
     "ask": cmd_ask,
     "recon": cmd_recon,
     "origin": cmd_origin,
-    "update": cmd_update,
+    "setup": cmd_setup,
+        "update": cmd_update,
     "agent": cmd_agent,
     "chat": cmd_chat,
 }

@@ -13,7 +13,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-38bdf8.svg)](#requirements)
 [![Kali](https://img.shields.io/badge/platform-Kali%20Linux-0ea5e9.svg)](#requirements)
 [![Agents](https://img.shields.io/badge/agents-7-2dd4bf.svg)](#agents-and-skills)
-[![Tools](https://img.shields.io/badge/tools-386-38bdf8.svg)](#tool-categories)
+[![Tools](https://img.shields.io/badge/tools-383-38bdf8.svg)](#tool-categories)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25270195.svg)](https://doi.org/10.5281/zenodo.25270195)
 
 [Install](#install) &middot; [OmniRoute Setup](#omniroute-setup-the-ai-brain) &middot; [Usage](#usage) &middot; [Agents](#agents-and-skills) &middot; [Tools](#tool-categories) &middot; [Roadmap](#roadmap) &middot; [Safety](#safety)
@@ -54,13 +54,14 @@
 - **False-positive verification:** findings are re-verified with a second method before severity is confirmed; unverified findings are marked potential
 - **Per-domain memory:** `reports/<domain>/memory.json` + `notes.md`, resume unfinished work
 - **Coverage:** website vulnerabilities, server/infrastructure (ports, services, TLS, DNS, SPF/DKIM/DMARC), OWASP Top 10 (A01-A10) mapping in reports
-- **386-tool registry** with auto-install (Go, pipx, gem, GitHub releases) when a tool is missing. How many are already installed depends on your Kali setup; run `bugstrike check` to see your count.
+- **383-tool registry** with auto-install (Go, pipx, gem, GitHub releases) when a tool is missing. How many are already installed depends on your Kali setup; run `bugstrike check` to see your count.
 - **Technology-first:** fingerprint (whatweb + httpx + headers + wafw00f) before choosing tools, no blind scanning
 - **Parallel tools:** up to 3 independent tools at once by default, live in terminal and browser
 - **Animated dashboard** at `http://127.0.0.1:8765` with agent cards, discussion panel and live log
 - **MCP server** (`server.py`) for Claude Code / Cline and other MCP clients
 - **FlareTracer origin engine:** DOES echo scoring, PaaS-aware classification (Render/Heroku/Fly.io), serverless detection, ASN-unknown retention, free sources (ThreatMiner, urlscan IPs), `bugstrike origin <domain> --active` TLS/Host/HTML verification. CONFIRMED is a heuristic label, not proof.
-- **Self-update:** `bugstrike update` syncs latest main (local changes stashed/backed up first); `bugstrike --version` shows the version.
+- **Self-update:** `bugstrike setup
+bugstrike update` syncs latest main (local changes stashed/backed up first); `bugstrike --version` shows the version.
 - **18 skills:** original 6 + 12 cybersecurity skills (white-box pentest, scope/RoE, attack surface, IDOR/BOLA/BFLA, takeover, JWT/OAuth, SSRF, Nmap, Nuclei triage, DMARC audit, CTF mentor, report writer).
 - **Zero refusal inside confirmed scope:** try, install, alternative tool, adapt. Outside scope stays blocked.
 - **Root-aware:** `sudo bugstrike up` for privileged tools (nmap SYN scan, masscan, responder); without root it uses fallbacks and shows the exact sudo command instead of stopping
@@ -77,7 +78,7 @@ flowchart LR
     C --> A["Specialized Agents<br/>Recon, Web, API, WordPress<br/>Takeover, Server"]
     A <--> B["Shared Blackboard<br/>discussion + FP verify"]
     A --> S["Skills - 18<br/>OWASP Top 10"]
-    A --> T["386 Tools Registry<br/>auto-install, parallel x3"]
+    A --> T["383 Tools Registry<br/>auto-install, parallel x3"]
     G["Scope Guard<br/>confirm once + subdomains"] --> T
     B --> R["Reports + Memory<br/>reports/domain/ resume"]
     R -. resume .-> C
@@ -263,7 +264,7 @@ Drop a new `.md` skill into `skills/` and it is loaded into the agent prompt aut
 
 ## Tool Categories
 
-386 built-in tools in the registry (plus author's own tools when present on Desktop), auto-installed when missing. Click a category to expand:
+383 built-in tools in the registry (count registry.py se generated hai; `bugstrike check` asal count dikhata hai) (plus author's own tools when present on Desktop), auto-installed when missing. Click a category to expand:
 
 <details>
 <summary><b>Web</b> — 54 tools</summary>
@@ -523,7 +524,7 @@ BugStrike/
     dashboard.html
     dashboard.css
     dashboard.js
-  registry.py           386 tools, auto-install recipes
+  registry.py           383 tools, auto-install recipes
   custom_tools.py       author's own tools registered into the registry
   kali_tools.py         tool wrappers, scope-checked execution
   workflows.py          multi-step recon / vuln workflows

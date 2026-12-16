@@ -9,7 +9,7 @@ from version import VERSION
 
 
 def test_version():
-    assert VERSION == "1.2.0"
+    assert VERSION == "1.3.0"
 
 
 def test_does_confirmed_needs_two_clusters():
