@@ -133,49 +133,111 @@ export PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/.npm-global/bin:$PATH"
 
 BugStrike uses [OmniRoute](https://github.com/diegosouzapw/OmniRoute) as a local OpenAI-compatible AI gateway, so free-tier models from multiple providers work through one API.
 
-### 1. Install OmniRoute
+> **Pehle ye samjho, do alag keys hain. Yahi sab se common confusion hai:**
+>
+> 1. **Provider key** (Kimi, Gemini, Groq, OpenRouter, AgentRouter waghera): ye OmniRoute dashboard ke **andar** lagti hai. Is se models aate hain.
+> 2. **OmniRoute API key**: ye OmniRoute dashboard se **banti** hai aur BugStrike ki `.env` file mein lagti hai.
+>
+> Dono keys aik dusre ki jagah nahi lag sakti. Galat key lagao ge to `401` error ya `models: 0` ayega. Koi bhi key chat, GitHub ya screenshot mein mat bhejo. Agar koi key galti se share ho jaye, usay delete/revoke karke nayi banao.
+
+### Step 1: OmniRoute install karo
 
 ```bash
 npm config set prefix "$HOME/.npm-global"
 npm install -g omniroute
 ```
 
-### 2. Start OmniRoute
+### Step 2: OmniRoute start karo, aur us terminal ko chalta rehne do
 
 ```bash
 omniroute serve --port 20128 --no-open
 ```
 
-Dashboard: `http://localhost:20128`
-API base URL: `http://localhost:20128/v1`
+- Dashboard: `http://localhost:20128`
+- API base URL: `http://localhost:20128/v1`
 
-`bugstrike up` also starts OmniRoute for you if it is down.
+**Is terminal mein Ctrl+C mat dabao.** Ctrl+C dabane se OmniRoute band ho jayega aur BugStrike connect nahi hoga. Baaki saari commands **dusri terminal** mein chalao. Mobile NetHunter par bhi yehi tareeqa hai: aik terminal OmniRoute ke liye, dusri BugStrike commands ke liye.
 
-### 3. Add providers and set a password
+Note: `bugstrike up` bhi OmniRoute start kar deta hai agar wo down ho, lekin pehli dafa setup ke liye upar wala manual tareeqa zyada saaf hai, kyunke tumhein dashboard khol kar provider connect karna hai.
 
-Open the OmniRoute dashboard, add your provider API keys (for example Gemini, Groq, OpenRouter, NVIDIA free tiers), and **set an admin password / require an API key**. Do not leave it open on your network.
+### Step 3: Provider connect karo (is se models aate hain)
 
-### 4. Connect BugStrike to OmniRoute
+1. Browser mein `http://localhost:20128` kholo.
+2. Agar dashboard password set karne ko kahe, pehle password set karo. Password ke baghair provider add nahi hota.
+3. Left menu mein **Providers** tab par click karo.
+4. Upar **Search Providers** wale box mein apna provider likho, masalan `Kimi`, `Gemini`, `Groq` ya `AgentRouter`.
+5. Provider ke card par click karke usay kholo.
+6. **Add API Key** par click karo.
+7. Apni **provider wali key** paste karo aur **Save** dabao.
+8. **Test** button dabao. Card par **Connected** / green ana chahiye.
 
-Edit `.env` in the BugStrike folder:
+Provider connect kiye baghair models nahi ayenge, chahe OmniRoute chal raha ho. Agar provider ke credits/quota khatam hon to models list mein aa sakte hain lekin asal AI request fail hogi (masalan HTTP 402, 429 ya 503). Us surat mein koi dusra free provider connect karo jis ka quota baaki ho.
+
+### Step 4: OmniRoute ki apni API key banao
+
+1. Dashboard ke menu mein **API Keys** tab kholo.
+2. **Create API Key** par click karke nayi key banao aur copy kar lo.
+3. Yehi key BugStrike mein lagegi. Provider wali key yahan nahi lagani.
+
+**Set an admin password / require an API key.** OmniRoute ko apne network par khula mat chhoro.
+
+### Step 5: OmniRoute key BugStrike ki `.env` mein lagao
+
+Dusri terminal mein, BugStrike folder ke andar:
+
+```bash
+cd ~/BugStrike
+nano .env
+```
+
+Ye lines is tarah rakho (purani ya placeholder value hata kar Step 4 wali nayi key lagao):
 
 ```ini
-OMNIROUTER_API_KEY=your-omniroute-api-key
+OMNIROUTER_API_KEY=<OmniRoute-dashboard-se-bani-key>
 OMNIROUTER_BASE_URL=http://localhost:20128/v1
 OMNIROUTER_DEFAULT_MODEL=auto/best-free
 ALLOWED_SCOPE=
 AUTO_INSTALL=1
 ```
 
-Never commit `.env`. It is already in `.gitignore`.
+Save karke bahir ao (nano mein `Ctrl+O`, phir Enter, phir `Ctrl+X`).
 
-### 5. Verify the connection
+`.env` kabhi GitHub par commit mat karo. Ye pehle se `.gitignore` mein hai.
+
+### Step 6: Check karo ke sab connect ho gaya
 
 ```bash
-bugstrike check
+bugstrike setup
 bugstrike models
 bugstrike ask "Say BugStrike OK"
 ```
+
+Sahi result aisa hoga:
+
+- `reachable: True`
+- `authenticated: True`
+- models `0` se zyada (masalan 335)
+
+Agar `bugstrike ask` fail ho lekin models aa rahe hon, to masla aksar provider credits/quota ka hota hai, connection ka nahi. Step 3 mein koi dusra free provider connect karke dobara try karo.
+
+### Step 7: Dashboard chalao
+
+```bash
+sudo bugstrike up
+```
+
+Browser mein `http://127.0.0.1:8765` kholo. Upar **OmniRoute UP** aur AI models ki tadaad `0` se zyada ani chahiye.
+
+### Aam maslay (troubleshooting)
+
+| Masla | Wajah aur hal |
+|---|---|
+| `reachable: False` / connection refused | OmniRoute band hai, aksar Ctrl+C dabane se. Pehli terminal mein dobara `omniroute serve --port 20128 --no-open` chalao aur usay chalta rehne do. |
+| `models HTTP 401` | BugStrike `.env` mein galat, purani ya placeholder key hai. Step 4 se nayi OmniRoute key bana kar Step 5 dobara karo. Provider key yahan nahi lagegi. |
+| `models: 0` | Koi provider connect nahi hua. Step 3 mein provider ka **Test** connected ana chahiye. |
+| Models aa rahe hain lekin `bugstrike ask` fail (402 / 429 / 503) | Provider ke credits/quota khatam hain. Koi dusra free provider connect karo. |
+| Setup mein models aa rahe hain lekin dashboard **OmniRoute DOWN / 0 models** dikha raha hai | Dashboard purana process hai jo key fix hone se pehle start hua tha, us ke paas purani key hai. Sirf dashboard restart karo: `sudo bugstrike down` phir `sudo bugstrike up`. Yahan `--all` **mat** lagao, wo chalte hue OmniRoute ko bhi band kar dega. Phir browser page refresh karo. |
+| `sudo bugstrike up` par `command not found` | System-wide command install nahi hua. BugStrike folder se `sudo bash install-cli.sh` chalao. |
 
 ## Configuration
 
@@ -469,7 +531,7 @@ MCP tools include scope confirmation, tool listing/install/running, recon and sc
 ## Troubleshooting
 
 **Dashboard shows OmniRoute DOWN / 0 AI models / fallback mode**
-OmniRoute is not running or has no providers. Start it with `omniroute serve --port 20128 --no-open`, or restart everything: `sudo bugstrike down --all` then `sudo bugstrike up`. Then check `bugstrike models`.
+Pehle `bugstrike setup` chalao. Agar wahan `reachable: False` hai to OmniRoute band hai: `omniroute serve --port 20128 --no-open` chalao aur us terminal ko chalta rehne do. Agar setup mein models aa rahe hain lekin dashboard phir bhi DOWN dikha raha hai, to dashboard purana process hai jis ke paas purani key hai: sirf `sudo bugstrike down` phir `sudo bugstrike up` karo (`--all` mat lagao, wo OmniRoute bhi band kar dega), phir page refresh karo. Poori tafseel [OmniRoute Setup](#omniroute-setup-the-ai-brain) mein hai.
 
 **`sudo bugstrike up` says `command not found`**
 Kali's sudo does not search `/usr/local/bin`. Re-run the system-wide install, which places the command in `/usr/bin`:
