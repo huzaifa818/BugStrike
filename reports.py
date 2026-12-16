@@ -97,6 +97,35 @@ def executive_summary(data):
         "seconds": d.get("seconds"),
     }
 
+def _raw_for_report(data, limit=20000):
+    """Raw data valid JSON rahe: string slice se JSON toot jata tha."""
+    d = redact(data) if isinstance(data, dict) else {"result": redact(data)}
+    text = json.dumps(d, indent=2, default=str)
+    if len(text) <= limit:
+        return text
+    slim = dict(d)
+    steps = []
+    for st in d.get("steps") or []:
+        if not isinstance(st, dict):
+            continue
+        keep = {k: st.get(k) for k in
+                ("step_id", "action", "target", "args", "ok",
+                 "execution_status", "assessment_status", "agent", "phase")
+                if k in st}
+        keep["result"] = str(st.get("display_summary")
+                             or st.get("result") or "")[:300]
+        steps.append(keep)
+    slim["steps"] = steps
+    slim["_raw_truncated"] = ("Poora raw data size ki wajah se slim kiya gaya; "
+                              "step summaries upar hain.")
+    text = json.dumps(slim, indent=2, default=str)
+    if len(text) <= limit:
+        return text
+    slim["steps"] = steps[:20]
+    slim["discussion"] = (d.get("discussion") or [])[:20]
+    return json.dumps(slim, indent=2, default=str)
+
+
 def render_html(name, data, ts):
     """Default report: ek hi HTML file, browser mein khulti hai.
     Bugs/vulns severity rang ke saath upar, phir steps/discussion/raw."""
@@ -178,7 +207,7 @@ unverified/potential proof nahi hai.</p>
 {f'<h2>Pending tasks (adhoora kaam)</h2><ul>{pending}</ul>' if pending else ""}
 {f'<h2>Agent discussion</h2><ul>{disc}</ul>' if disc else ""}
 <h2>Raw data</h2><details><summary>Show raw</summary>
-<pre>{_e(json.dumps(d, indent=2, default=str)[:20000])}</pre></details>
+<pre>{_e(_raw_for_report(d))}</pre></details>
 </body></html>"""
 
 
@@ -220,7 +249,7 @@ def save_report(name: str, data) -> dict:
         md.append("## Steps (OK / FAIL)")
         for s in data["steps"]:
             state = "OK" if s.get("ok") is True else ("FAIL" if s.get("ok") is False else "UNKNOWN")
-            md.append(f"- [{state}] step {s.get('step')}: {s.get('action')} "
+            md.append(f"- [{state}] step {s.get('step_id', s.get('step'))}: {s.get('action')} "
                       f"{s.get('target', '')} - {str(s.get('result', ''))[:200]}")
         failed = [s for s in data["steps"] if s.get("ok") is False]
         if failed:
@@ -237,7 +266,7 @@ def save_report(name: str, data) -> dict:
             md.append(f"- [{m.get('agent')}] {m.get('text')}")
         md.append("")
     md += ["## Raw data", "```json",
-           json.dumps(redact(data), indent=2, default=str)[:20000], "```", ""]
+           _raw_for_report(data), "```", ""]
     md_path.write_text(redact("\n".join(md)))
     return {"html": str(html_path), "markdown": str(md_path)}
 

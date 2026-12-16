@@ -744,9 +744,11 @@ def summarize(result, limit=1200):
     if result.get("finding_count") is not None:
         bits.append(f"findings={result['finding_count']}")
     if result.get("candidate_count") is not None:
+        # Origin IPs report/summary mein kabhi record nahi karne
         bits.append(f"origin candidates={result['candidate_count']} "
-                    + ", ".join(c.get("ip", "") for c in result.get("candidates", [])[:5]))
-    out = (result.get("stdout") or "").strip()
+                    "(IPs record nahi kiye, manual verify karo)")
+    out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "",
+                 result.get("stdout") or "").strip()
     if out:
         lines = out.splitlines()
         bits.append(f"output {len(lines)} lines: " + " | ".join(lines[:6])[:600])
@@ -1004,9 +1006,9 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
     finally:
         if hasattr(decider, "close"):
             await decider.close()
-    if not summary:
-        summary = f"{len(steps)} steps ho gaye. " + "; ".join(
-            f"{s['action']}: {str(s.get('result',''))[:120]}" for s in steps[-4:])
+    _auto_summary = not summary
+    if _auto_summary:
+        summary = f"{len(steps)} steps ho gaye."
     orch = None
     if coord is not None:
         # Coordinator check: adhoora kaam dobara assign karke chalao,
@@ -1020,8 +1022,14 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
                 # assign hoga, pehle ye filter usay hamesha ke liye rok deta tha
                 done_ok = {(s["action"], s.get("target", "")) for s in steps
                            if s.get("ok") is True}
+                # Identical fail hua kaam dobara nahi: gau/dig/whois timeout
+                # par 2 rounds mein wahi command repeat ho kar minutes waste
+                # hote thay. Pehli coordinator koshish allowed hai, repeat nahi.
+                attempted = {dedup_key(s) for s in steps
+                             if s.get("action") != "finish"}
                 missing = [d for _t, ds in reassign for d in ds
-                           if (d["action"], d.get("target", "")) not in done_ok]
+                           if (d["action"], d.get("target", "")) not in done_ok
+                           and dedup_key(d) not in attempted]
                 if not missing:
                     break
                 coord.board.say("coordinator",
@@ -1044,6 +1052,22 @@ async def run_agent(goal, host, max_steps=12, model=None, dry_run=False,
             orch = coord.finish(steps, summary)
         except Exception as e:
             live.note(f"Coordinator check mein masla: {e}")
+    if _auto_summary:
+        _ts = [x for x in steps if x.get("action") != "finish"]
+        _ok = sum(1 for x in _ts if x.get("ok") is True)
+        _pend = (orch or {}).get("pending_tasks") or []
+        summary = (f"{len(_ts)} actions: {_ok} successful, "
+                   f"{len(_ts) - _ok} failed/inconclusive. "
+                   f"Findings: {len((orch or {}).get('findings', []))}. "
+                   + (f"Pending: {'; '.join(_pend)}. " if _pend else "")
+                   + "0 findings ka matlab safe nahi jab checks fail hue hon.")
+        if coord is not None and orch is not None:
+            try:
+                coord.checkpoint(
+                    steps, summary=summary,
+                    status="interrupted" if _pend else "complete")
+            except Exception:
+                pass
     # Honest overall status: fail/inconclusive steps ke saath ok=True nahi
     _tool_steps = [x for x in steps if x.get("action") != "finish"]
     _ok_n = sum(1 for x in _tool_steps if x.get("ok") is True)

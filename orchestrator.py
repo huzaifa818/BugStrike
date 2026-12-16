@@ -223,19 +223,19 @@ def plan_tasks(host, goal="", tech=None, memory=None):
     else:
         task("recon", "Surface recon: subdomains, live hosts, URLs", [
             _d("subfinder", host, {}, "recon agent: subdomains surface ke liye", "recon"),
-            _d("gau", host, {}, "recon agent: purane URLs/params", "recon"),
+            _d("gau", host, {"timeout": 60}, "recon agent: purane URLs/params", "recon"),
             _d("httpx", url, {}, "recon agent: live host + tech confirm", "recon"),
         ])
     task("server", "Server/infra: ports, services, SSH/FTP/DB exposure", [
         _d("nmap", host, {"ports": "21,22,23,25,53,80,110,143,443,445,993,995,"
                                   "3306,3389,5432,6379,8080,8443,27017"},
            "server agent: ports/services, SSH/FTP/DB khula hai ya nahi", "server"),
-    ], owasp_areas=("A05",))
+    ])
     if ip_target:
         task("server", "Reverse DNS + ASN/whois", [
             _d("dig", host, {"record": "PTR"}, "server agent: IP ka reverse hostname", "server"),
             _d("whois", host, {}, "server agent: ASN/owner/range", "server"),
-        ], owasp_areas=("A05",))
+        ])
     else:
       task("server", "DNS + email security: SPF, DKIM, DMARC, MX, zone", [
           _d("dig", host, {"record": "TXT"}, "server agent: SPF record check", "server"),
@@ -245,7 +245,7 @@ def plan_tasks(host, goal="", tech=None, memory=None):
           _d("dig", f"default._domainkey.{host}", {"record": "TXT"},
              "server agent: DKIM selector check", "server"),
           _d("whois", host, {}, "server agent: registrar/ASN/expiry", "server"),
-      ], owasp_areas=("A05",))
+      ])
     task("server", "TLS/certificate check", [
         _d("run_tool", url, {"name": "sslscan", "args": f"{host}:443"},
            "server agent: TLS version/cipher/cert expiry", "server"),
@@ -272,7 +272,7 @@ def plan_tasks(host, goal="", tech=None, memory=None):
     if not ip_target and ("Cloudflare" in techs or any(k in g for k in ("origin", "takeover", "cloudflare"))):
         task("takeover", "Origin IP + takeover surface", [
             _d("origin", host, {}, "takeover agent: origin candidates", "takeover"),
-        ], owasp_areas=("A05",))
+        ])
     if memory is not None and memory.data.get("pending_tasks"):
         done_titles = {t["title"] for t in tasks}
         resumed = [t for t in memory.data["pending_tasks"]

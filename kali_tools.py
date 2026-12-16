@@ -31,9 +31,17 @@ def normalize_result(result, tool="", target=""):
     else:
         status, assess = "failed", "inconclusive"
     # Semantic failures: exit 0 lekin target reach nahi hua
-    if tool == "nikto" and any(x in low for x in ("unable to connect", "cannot connect", "no web server found", "0 host(s) tested")):
+    if tool == "nikto" and any(x in low for x in ("unable to connect", "cannot connect", "no web server found", "0 host(s) tested", "cannot resolve hostname", "temporary failure in name resolution", "[fail] error")):
         result["ok"] = False; status, assess = "no_response", "inconclusive"
-        result.setdefault("error", "nikto target tak nahi pohoncha (unable to connect)")
+        result["error"] = "nikto target tak nahi pohoncha (connect/resolve fail)"
+    if tool == "nmap" and any(x in low for x in ("0 hosts up", "0 ip addresses", "failed to resolve", "no targets were specified")):
+        result["ok"] = False; status, assess = "no_response", "inconclusive"
+        result["error"] = "nmap: koi host up nahi mila (DNS/host unreachable), ports check nahi hua"
+    if tool in ("nuclei", "katana", "subfinder", "gau", "waybackurls") and any(
+            x in low for x in ("could not resolve", "cannot resolve", "no such host",
+                               "temporary failure in name resolution", "dial tcp: lookup")):
+        result["ok"] = False; status, assess = "no_response", "inconclusive"
+        result["error"] = f"{tool}: DNS resolve fail, assessment nahi hua"
     if tool == "httpx" and result.get("ok") and not (result.get("stdout") or "").strip():
         result["ok"] = False; status, assess = "no_response", "inconclusive"
         result["error"] = "httpx: koi live HTTP response nahi mila (empty output)"
@@ -405,10 +413,21 @@ async def dig_lookup(domain, record="A", timeout=60):
         return err
     from scope import is_ip
     if str(record).upper() == "PTR" and is_ip(domain):
-        cmd = [binary("dig"), "+short", "-x", domain]
+        cmd = [binary("dig"), "+short", "+time=5", "+tries=1", "-x", domain]
     else:
-        cmd = [binary("dig"), "+short", domain, str(record).upper()]
+        cmd = [binary("dig"), "+short", "+time=5", "+tries=1",
+               domain, str(record).upper()]
     result = await run_command(cmd, timeout=timeout)
+    out = ((result.get("stdout") or "") + (result.get("stderr") or "")).lower()
+    if not result.get("ok") and any(x in out for x in (
+            "communications error", "no servers could be reached", "timed out")):
+        # System resolver (masalan Tailscale DNS) down ho to public resolver
+        # se ek retry: warna har dig 20s timeout par fail hota rehta hai
+        retry = await run_command([cmd[0], "@1.1.1.1"] + cmd[1:],
+                                  timeout=timeout)
+        if retry.get("ok"):
+            retry["dns_fallback_resolver"] = "1.1.1.1"
+            return normalize_result(retry, "dig", domain)
     return normalize_result(result, "dig", domain)
 
 
