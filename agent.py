@@ -168,7 +168,7 @@ class Live:
         self._print("\n" + _c("1;32", "Agent complete."))
         self._print(summary)
         if report:
-            for kind in ("markdown", "json"):
+            for kind in ("html", "markdown"):
                 if isinstance(report, dict) and report.get(kind):
                     self._print(f"Report ({kind}): {report[kind]}")
 

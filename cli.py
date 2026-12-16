@@ -233,7 +233,7 @@ def cmd_ask(args):
 
 def _print_report(report):
     if isinstance(report, dict):
-        for kind in ("markdown", "json"):
+        for kind in ("html", "markdown"):
             if report.get(kind):
                 print(f"Report ({kind}): {report[kind]}")
 

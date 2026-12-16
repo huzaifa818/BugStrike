@@ -426,14 +426,14 @@ Each domain gets its own folder. Reports, history and memory stay together, and 
 ```text
 reports/
   example.com/
+    agent-example-com-20261214-120000.html   <- default report, open in browser
     agent-example-com-20261214-120000.md
-    agent-example-com-20261214-120000.json
     memory.json
     notes.md
     history.jsonl
 ```
 
-Reports include findings with evidence, false-positive verification status, OWASP Top 10 (A01-A10) mapping and coverage, and the agent discussion. `reports/`, `logs/` and `scope.txt` are gitignored; never commit real target data.
+The default report is a single HTML file (severity cards, findings/vulnerabilities table, OK/FAIL steps, OWASP coverage, agent discussion; raw data collapsed at the bottom) with a Markdown copy alongside. No JSON report file is written; `memory.json`/`history.jsonl` remain internal state only. Reports include findings with evidence, false-positive verification status, OWASP Top 10 (A01-A10) mapping and coverage, and the agent discussion. `reports/`, `logs/` and `scope.txt` are gitignored; never commit real target data.
 
 ## MCP Server
 
